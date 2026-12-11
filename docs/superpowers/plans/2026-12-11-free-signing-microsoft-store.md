@@ -130,14 +130,14 @@ Not tested: dragging a file out with a real mouse, the flyout by eye, a song-nam
 - The extensions file is `store/extensions.xml`: `build/` is git-ignored.
 - The fixed tray GUID was tested first with a package at two paths: the icon appears at both, and Windows keeps one entry for it.
 - **Found while testing:** images dragged in from a browser were stored at a path other apps can't see (Windows redirects it inside a package). `shelf.js` now keeps the real path (`test/shelf.test.js`).
-- The identity fields are placeholders until Task 4. After changing them, build again and repeat a short check.
+- Built again with the real identity (2026-12-11): registers, runs in Store mode as 1.0.0.
 - Checked on the final package: hidden from capture, a browser-style drop visible to other apps and deleted on Clear, a real `claude -p` question allowed from the island. The GitHub flyout is pixel-identical to before.
 
 ### Task 4: Account, name and listing
 
 **Yatin:**
-- [ ] Sign up at https://storedeveloper.microsoft.com (*Get started for free* > *Individual developer*) with a personal Microsoft account. This is the only entry to the free flow; Partner Center, Xbox and Visual Studio links lead to the old one, which charged $19. It asks for a government ID and a selfie, and no card. If any page asks for money or a card, stop.
-- [ ] Reserve a name. `island` may be taken, and names must be unique. Send Claude the Product identity page (identity name, publisher, display name).
+- [x] Sign up at https://storedeveloper.microsoft.com (*Get started for free* > *Individual developer*) with a personal Microsoft account. This is the only entry to the free flow; Partner Center, Xbox and Visual Studio links lead to the old one, which charged $19. It asks for a government ID and a selfie, and no card. If any page asks for money or a card, stop.
+- [x] Reserve a name: `island` was taken, so it is `island by yatin`. The Store refuses a version starting with 0: the package is 1.0.0. Send Claude the Product identity page (identity name, publisher, display name).
 
 **Claude:**
 - [x] Write `PRIVACY.md` from SECURITY.md (the Store requires a privacy policy): what is read, that the island sends nothing, that the screen and audio stay in memory.

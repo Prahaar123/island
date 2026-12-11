@@ -1,7 +1,7 @@
 {
   "name": "island",
   "productName": "island",
-  "version": "0.8.4",
+  "version": "1.0.0",
   "description": "A glass island at the top of your screen: music, a file shelf and more",
   "author": "yatinannam",
   "license": "MIT",
@@ -72,9 +72,10 @@
       "artifactName": "island-setup-${version}.${ext}"
     },
     "appx": {
-      "identityName": "yatinannam.island",
+      "identityName": "yatinannam.islandbyyatin",
+      "publisher": "CN=C3274F71-3791-43FA-8CEC-6E5C121B9365",
       "applicationId": "island",
-      "displayName": "island",
+      "displayName": "island by yatin",
       "publisherDisplayName": "yatinannam",
       "backgroundColor": "transparent",
       "minVersion": "10.0.19041.0",
