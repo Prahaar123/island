@@ -146,9 +146,11 @@ Not tested: dragging a file out with a real mouse, the flyout by eye, a song-nam
 
 ### Task 5: Private test on a PC with SAC on (go / no-go)
 
-- [ ] **Yatin:** Submit with *Private audience* visibility, limited to the Microsoft accounts of the friends who were blocked. This must come first: a product that was public can't go back to private.
-- [ ] **Friend:** In Windows Security, confirm Smart App Control is *On*. Install from the private link, play a song, open Settings, and leave it for a day.
+- [x] **Yatin:** Submit with *Private audience* visibility, limited to the Microsoft accounts of the friends who were blocked. This must come first: a product that was public can't go back to private.
+- [x] **Friend:** In Windows Security, confirm Smart App Control is *On*. Install from the private link, play a song, open Settings, and leave it for a day.
 - [ ] **Friend:** In Event Viewer > CodeIntegrity > Operational, look for event 3077 that names island. Expected: none.
+
+**Result (2026-12-12): GO.** Certified 2026-12-11 (1.0.0, store ID 9PGSL5NCNNVW). Yatin's install from the Store ran (`start 1.0.0 installed from the Store` in island.log). A friend who was blocked before, with Smart App Control **on**: installed from the private link, the island opened and showed the song, and Windows showed no block. The Event Viewer check was not done.
 
 If SAC still blocks it, don't publish. Apply to SignPath, and say in the README that island doesn't run with SAC on.
 
