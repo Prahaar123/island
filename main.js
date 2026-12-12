@@ -148,11 +148,16 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
 // `electron . --quit` closes the running copy cleanly; launching again
 // without it opens the settings flyout. A copy started at sign-in (`--login`)
 // changes nothing: with two login items, the second one used to open the
-// flyout at every sign-in.
+// flyout at every sign-in. Neither does the other build (GitHub or Store), or
+// a dev copy next to the installed one: the Store build's startup task can't
+// pass --login.
 app.on('second-instance', (_e, argv) => {
   if (argv.includes('--quit')) app.quit();
   else if (argv.includes('--login')) log('second copy started at sign-in: ignored');
-  else if (settingsWin) showSettings();
+  else if (!edition.sameProgram(argv[0], process.execPath)) {
+    log('another island started:', argv[0]);
+    diag.write('another island started: ignored');
+  } else if (settingsWin) showSettings();
 });
 
 function displayAt(p) {

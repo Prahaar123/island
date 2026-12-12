@@ -43,4 +43,13 @@ function aliasReady(file) {
   }
 }
 
-module.exports = { isStore, trayGuid, hookExe, aliasReady };
+// Whether a second start (its argv[0]) is this same program. Both builds use
+// the same settings folder, so they share the single-instance lock; the Store
+// build's startup task can't pass `--login`, so with both set to start with
+// Windows, the second one would open the first one's settings at every sign-in.
+function sameProgram(argv0, execPath) {
+  if (!argv0) return true;
+  return path.resolve(argv0).toLowerCase() === path.resolve(execPath).toLowerCase();
+}
+
+module.exports = { isStore, trayGuid, hookExe, aliasReady, sameProgram };

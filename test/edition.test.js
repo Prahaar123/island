@@ -55,3 +55,16 @@ test('the alias is ready only when Windows has it', () => {
   fs.writeFileSync(file, '');                          // a real alias is an empty reparse point too
   assert.strictEqual(edition.aliasReady(file), true);
 });
+
+test('a second start of the same program is this build; one of another program is not', () => {
+  const github = 'C:\\Users\\u\\AppData\\Local\\Programs\\island\\island.exe';
+  const store = 'C:\\Program Files\\WindowsApps\\yatinannam.islandbyyatin_1.0.1.0_x64__gvmabxtm8ysjr\\app\\island.exe';
+  assert.strictEqual(edition.sameProgram(github, github), true);
+  assert.strictEqual(edition.sameProgram('c:\\users\\u\\appdata\\local\\programs\\island\\ISLAND.EXE', github), true);
+  // the Store build's startup task (no --login) while the GitHub build runs, and the other way round
+  assert.strictEqual(edition.sameProgram(store, github), false);
+  assert.strictEqual(edition.sameProgram(github, store), false);
+  // nothing to compare: treat it as this build, as before
+  assert.strictEqual(edition.sameProgram(undefined, github), true);
+  assert.strictEqual(edition.sameProgram('', github), true);
+});
