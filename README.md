@@ -51,25 +51,33 @@ When a task finishes or Claude needs your input, the closed island shows a small
 - A small green dot while an app uses your camera and an orange one while an app uses your microphone, like on a Mac. Hover them to see which apps. A setting also shows them in a tiny notch while the island is closed.
 - Never takes focus from the app you are typing in, lets clicks through while closed, and holds peeks while a fullscreen app or Do Not Disturb is on.
 - Works over fullscreen videos and games too: rest the cursor at the top and the island drops down.
-- Can start with Windows (a switch in Settings), and updates itself from GitHub Releases while your PC is idle.
+- Can start with Windows, and keeps itself up to date: through the Microsoft Store, or from GitHub Releases while your PC is idle.
 - About 1.5% of one CPU core when idle.
 
 ## Install
 
 Requires Windows 11, or Windows 10 version 2004 or later (x64).
 
+### Microsoft Store (recommended)
+
+Get [**island by yatin**](https://apps.microsoft.com/detail/9PGSL5NCNNVW) from the Microsoft Store, then move the cursor to the top-center edge of the screen.
+
+The Store version is signed by Microsoft, so it also installs on PCs with Smart App Control on, and the Store keeps it up to date. Two settings live in Windows instead of island: *Start with Windows* (Settings > Apps > Startup) and keeping the tray icon on the taskbar (drag it out of the ^ menu once). Its settings and shelf are removed when you uninstall it.
+
+### Installer from GitHub
+
 1. Download `island-setup-<version>.exe` from the [latest release](https://github.com/yatinannam/island/releases/latest).
 2. Run it. It installs for the current user, without administrator rights, into `%LOCALAPPDATA%\Programs\island`, adds a Start menu entry and starts island. Installing over an earlier version updates it and keeps your settings and shelf. From version 0.4.0 on, island updates itself; earlier versions need this one manual install.
 3. Move the cursor to the top-center edge of the screen.
 
 > [!NOTE]
-> The installer is not code-signed, so SmartScreen may show *Windows protected your PC*. Choose **More info**, then **Run anyway**. First compare the file's hash with the SHA-256 in the release notes:
+> The installer is not code-signed. On PCs with Smart App Control on, Windows blocks it with no way around it: use the Microsoft Store version there. Elsewhere SmartScreen may show *Windows protected your PC*. Choose **More info**, then **Run anyway**. First compare the file's hash with the SHA-256 in the release notes:
 >
 > ```powershell
 > Get-FileHash .\island-setup-<version>.exe -Algorithm SHA256
 > ```
 
-Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uninstalling from *Settings > Apps* leaves that folder in place.
+Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uninstalling from *Settings > Apps* leaves that folder in place. Use one version at a time: both share that folder, and only one island runs.
 
 ## Usage
 
