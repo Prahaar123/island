@@ -156,8 +156,8 @@ If SAC still blocks it, don't publish. Apply to SignPath, and say in the README 
 
 ### Task 6: Publish
 
-- [ ] **Yatin:** Switch the product to public.
-- [ ] **Claude:** In the README, put the Store link first under Install, and say that Smart App Control blocks the GitHub installer. Update `docs/ARCHITECTURE.md`, `SECURITY.md` and `CLAUDE.md`. Commit.
+- [x] **Yatin:** Switch the product to public (1.0.1, live 2026-12-13: https://apps.microsoft.com/detail/9PGSL5NCNNVW).
+- [x] **Claude:** In the README, put the Store link first under Install, and say that Smart App Control blocks the GitHub installer. Update `docs/ARCHITECTURE.md`, `SECURITY.md` and `CLAUDE.md`. Commit.
 - [ ] Every later release gets both `bun run dist` and `bun run dist:store`.
 
 ## Later: SignPath
