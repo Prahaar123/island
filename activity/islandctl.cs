@@ -29,6 +29,11 @@
 //                           the front, restored. Prints ok | failed, or launched
 //                           when a packaged app had no window and was started,
 //                           or none.
+//   islandctl borderless    Microsoft Store build: asks Windows to let island
+//                           capture the screen (the glass) without the colored
+//                           border. Prints Windows' answer (Allowed, DeniedByUser,
+//                           DeniedBySystem, NotDeclaredByApp, UserPromptRequired),
+//                           timeout, failed, or unsupported (no such API: Windows 10).
 
 using System;
 using System.Collections.Generic;
@@ -50,6 +55,7 @@ static class IslandCtl {
       else if (cmd == "state") Print(State());
       else if (cmd == "focus" && args.Length > 1) Print(Focus(new IntPtr(long.Parse(args[1]))) ? "ok" : "failed");
       else if (cmd == "activate" && args.Length > 1) Print(Activate(args[1]));
+      else if (cmd == "borderless") Print(Borderless());
     } catch (Exception) {
       // Never fail the caller.
     }
@@ -749,6 +755,43 @@ static class IslandCtl {
   // The id is what Windows' media info names the player: an AppUserModelID
   // ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" for the Store Spotify) or,
   // for unpackaged apps, often just the exe ("Spotify.exe", "Chrome", "MSEdge").
+  // ---- borderless capture --------------------------------------------------
+
+  // Windows draws a colored border (pink on 26H2) around a screen while it is
+  // captured, which the glass does whenever the island is open. Chromium asks
+  // for no border, and Windows grants that to unpackaged apps, but a packaged
+  // one (the Store build) also needs the graphicsCaptureWithoutBorder capability
+  // and the user's consent, which only this request records. Windows answers from
+  // Settings > Privacy & security > Screenshot borders; on Yatin's PC it said
+  // Allowed in 1.9 s without a prompt. Run by island, so it has the package's
+  // identity. Unpackaged, it is Allowed at once.
+  static string Borderless() {
+    try {
+      return RequestBorderless();
+    } catch (Exception) {
+      return "unsupported"; // Windows 10: GraphicsCaptureAccess doesn't exist
+    }
+  }
+
+  // Its own method: on a Windows without these types, compiling it is what
+  // fails, and Borderless() catches that.
+  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+  static string RequestBorderless() {
+    var op = Windows.Graphics.Capture.GraphicsCaptureAccess.RequestAccessAsync(
+      Windows.Graphics.Capture.GraphicsCaptureAccessKind.Borderless);
+    int start = Environment.TickCount;
+    // No AsTask without the SDK (see smtc.cs): poll. A prompt waits for the user.
+    while (op.Status == Windows.Foundation.AsyncStatus.Started) {
+      if (Environment.TickCount - start > 60000) {
+        op.Cancel();
+        return "timeout";
+      }
+      Thread.Sleep(20);
+    }
+    if (op.Status != Windows.Foundation.AsyncStatus.Completed) return "failed";
+    return op.GetResults().ToString();
+  }
+
   static string Activate(string aumid) {
     IntPtr h = FindAppWindow(aumid);
     if (h != IntPtr.Zero) return Focus(h) ? "ok" : "failed";

@@ -238,8 +238,14 @@ async function captureSource(d) {
   return sourceIds.get(d.id) || (sources[0] && sources[0].id) || null;
 }
 
+// Store build: Windows' answer to the borderless capture request (started at
+// launch). The first capture waits for it, at most 3 s: a capture started before
+// the consent keeps its border until it stops. null once answered.
+let borderless = null;
+
 async function sendCapture(d) {
   if (!config().glass) return;
+  if (borderless) await Promise.race([borderless, new Promise((r) => setTimeout(r, 3000))]);
   try {
     const sourceId = await captureSource(d);
     if (sourceId) send('capture', { sourceId, display: d.bounds, window: windowBounds(d) });
@@ -1062,6 +1068,17 @@ app.whenReady().then(async () => {
     sendSettings();
   })
     .catch((e) => log('islandctl unavailable:', e.message));
+  // Store build: Windows drew a pink border around the screen whenever the glass
+  // captured it (friends saw it on 1.0.1). A packaged app may turn the border
+  // off only with the user's consent (islandctl borderless) and the
+  // graphicsCaptureWithoutBorder capability (store/appxmanifest.xml).
+  if (STORE) {
+    borderless = ctl.borderless().then((r) => {
+      borderless = null;
+      log('borderless capture:', r);
+      diag.write('borderless capture:', r);
+    });
+  }
   // Windows sends lock-screen and unlock-screen twice, a few ms apart (island.log
   // showed every lock and unlock doubled): drop a repeat of the same event within 1 s.
   const power = (name, fn) => {

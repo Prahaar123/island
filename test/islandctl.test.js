@@ -410,3 +410,11 @@ test('status --tee with no island still tees, quickly', async () => {
   assert.ok(r.stdout.equals(statusInput));
   assert.ok(r.ms < 2000, `${r.ms} ms`);
 });
+
+// The Store build asks for borderless screen capture at start. Outside a package
+// Windows 11 allows it at once; Windows 10 has no such API.
+test('borderless prints one of the known answers', async () => {
+  const r = spawnSync(exe, ['borderless'], { encoding: 'utf8', timeout: 65000 });
+  assert.ok(['Allowed', 'unsupported'].includes(r.stdout.trim()), r.stdout);
+  assert.ok(['Allowed', 'unsupported'].includes(await new Ctl({ exe }).borderless()));
+});

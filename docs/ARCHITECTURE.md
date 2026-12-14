@@ -229,6 +229,7 @@ The same code is also packaged for the Microsoft Store (`bun run dist:store`), w
 - **Always show icon** is hidden: the registry write would never reach Explorer. The tray GUID is the same for every version, so the choice the user makes in Windows survives updates.
 - **Claude Code hooks** run `islandctl.exe` through its app execution alias (`%LOCALAPPDATA%\Microsoft\WindowsApps\islandctl.exe`), a path that updates don't change. If the user turned the alias off, the Claude Code row says so.
 - **Stored drops** keep the path Windows redirected them to (`fs.realpathSync.native`), because other apps can't see the `%APPDATA%` one.
+- **Capture border.** Windows draws a colored border (pink on 26H2) around a screen while it is captured, so around the whole screen whenever the glass runs. Chromium asks for no border, which Windows grants an unpackaged app, but a packaged one also needs the `graphicsCaptureWithoutBorder` capability (`uap11`, in `store/appxmanifest.xml`, electron-builder's template with its own Capabilities) and the user's consent. At launch main runs `islandctl borderless` (`GraphicsCaptureAccess.RequestAccessAsync(Borderless)`, with the package's identity) and logs the answer; Windows takes it from *Privacy & security > Screenshot borders* (on a fresh install it answered `Allowed` without a prompt). The first capture waits for the answer, at most 3 s.
 
 ## Settings file
 
@@ -314,5 +315,6 @@ media/helper.js           compiles, starts and reads smtc.exe
 media/artists.js          artist name -> Spotify ID lookup in artists.tsv
 scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js, store-images.js (tiles), png.js
 store/extensions.xml      Store package: islandctl.exe's alias and the startup task
+store/appxmanifest.xml    Store package manifest: electron-builder's template + borderless capture
 docs/                     this file and the README images
 ```

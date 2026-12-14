@@ -9,6 +9,7 @@ const SRC = path.join(__dirname, 'islandctl.cs');
 const BIN_DIR = path.join(__dirname, 'bin');
 const EXE = path.join(BIN_DIR, 'islandctl.exe');
 const FW = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
+const WINMD = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'WinMetadata');
 
 function needsBuild() {
   try {
@@ -22,7 +23,16 @@ function build() {
   return new Promise((resolve, reject) => {
     if (!needsBuild()) return resolve(EXE);
     fs.mkdirSync(BIN_DIR, { recursive: true });
-    const args = ['/nologo', '/optimize+', '/target:winexe', `/out:${EXE}`, SRC];
+    // The WinRT references are for `borderless` only; they load only when it runs.
+    const args = [
+      '/nologo', '/optimize+', '/target:winexe', `/out:${EXE}`,
+      `/r:${path.join(FW, 'System.Runtime.dll')}`,
+      `/r:${path.join(FW, 'System.Runtime.InteropServices.WindowsRuntime.dll')}`,
+      `/r:${path.join(WINMD, 'Windows.Foundation.winmd')}`,
+      `/r:${path.join(WINMD, 'Windows.Graphics.winmd')}`,
+      `/r:${path.join(WINMD, 'Windows.Security.winmd')}`,
+      SRC,
+    ];
     execFile(path.join(FW, 'csc.exe'), args, { windowsHide: true }, (err, stdout) => {
       if (err) reject(new Error(`csc failed: ${stdout || err.message}`));
       else resolve(EXE);
@@ -67,8 +77,17 @@ class Ctl {
     const out = (await this.run(['activate', aumid], 5000)).trim();
     return ACTIVATE_RESULTS.has(out) ? out : 'none';
   }
+
+  // Store build: asks Windows to capture the screen without its colored border
+  // (islandctl borderless). Up to a minute: Windows may ask the user first.
+  async borderless() {
+    const out = (await this.run(['borderless'], 65000)).trim();
+    return BORDERLESS_RESULTS.has(out) ? out : 'failed';
+  }
 }
 
 const ACTIVATE_RESULTS = new Set(['ok', 'failed', 'launched', 'none']);
+const BORDERLESS_RESULTS = new Set(['Allowed', 'DeniedByUser', 'DeniedBySystem', 'NotDeclaredByApp', 'UserPromptRequired',
+  'timeout', 'failed', 'unsupported']);
 
 module.exports = { Ctl, build, EXE };
