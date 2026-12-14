@@ -472,14 +472,16 @@
     if (!u) return;
     const target = pos === 'bottom' ? foot : head;
     const short = pos === 'header';
+    // Both limits reached: "reached · back at" twice cut both times to "…"
+    const both = !!(u.five && u.week && u.five.p >= 100 && u.week.p >= 100);
     for (const [w, name, shortName, limitName] of [[u.five, '5-hour', '5h', '5-hour limit'], [u.week, 'Week', 'Wk', 'Weekly limit']]) {
       if (!w) continue;
       // Each limit has its own tip over itself (one tip at the right end used to
       // list both, wherever the cursor was). The wrapper holds it: .ulimit clips.
       const item = el('span', 'uitem' + (w.p >= 100 ? ' lim' : ''));
       if (w.p >= 100) {
-        const lim = el('span', 'ulimit', short ? `Limit · ${resetText(w.r)}` : `${limitName} reached `);
-        if (!short) lim.append(el('span', '', `· back at ${resetText(w.r)}`));
+        const lim = el('span', 'ulimit', short ? `Limit · ${resetText(w.r)}` : both ? `${limitName} ` : `${limitName} reached `);
+        if (!short) lim.append(el('span', '', `· ${both ? '' : 'back at '}${resetText(w.r)}`));
         item.append(lim);
       } else item.append(meter(short ? shortName : name, w));
       const tip = el('span', 'utip');
@@ -582,6 +584,7 @@
     // it, until the wheel is used over the list. Only the list scrolls:
     // scrollIntoView could move the page track.
     const ask = openQ && rows.get(`q:${openQ}`);
+    $('act').classList.toggle('asking', !!ask); // before the list is measured: it grows
     if (ask && body.classList.contains('open') && page === 2 && list.clientHeight) {
       if (openQ !== scrolledQ) { scrolledQ = openQ; userScrolled = false; }
     }

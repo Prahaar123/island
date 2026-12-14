@@ -492,6 +492,10 @@
   }
   /* A gap above the usage line, so a half-scrolled row never sits on it */
   .act.usage-foot .act-list { bottom: 30px; }
+  /* A question unfolded on the page takes the usage line's room: above it,
+     only the top 6 px of Allow / Deny were in view */
+  .act.usage-foot.asking .act-list { bottom: 4px; }
+  .act.usage-foot.asking .act-usage { display: none; }
   .act-uhead { flex: none; display: flex; align-items: center; gap: 10px; font-size: 11.5px; position: relative; }
   .act-usage[hidden], .act-uhead[hidden] { display: none; }
   /* One item per limit (meter or "limit reached"), holding its own tip */
@@ -558,6 +562,8 @@
   }
   .act-empty small { font-size: 11.5px; color: var(--label-3); }
   .act-none .act-empty { display: flex; }
+  /* With the usage line at the bottom the box ends above it (it ran through the line) */
+  .act.usage-foot .act-empty { height: auto; bottom: 32px; }
 </style>
 </head>
 <body class="idle no-claude">
