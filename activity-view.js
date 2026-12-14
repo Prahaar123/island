@@ -458,7 +458,9 @@
 
   let usageKey = '';
   function renderUsage() {
-    const u = activity.connected !== 'off' ? activity.usage : null;
+    // Only with sessions on the page: over the empty page's "No sessions yet" box
+    // the line and its tips looked broken (Yatin's call: no sessions, no usage).
+    const u = activity.connected !== 'off' && activity.sessions.length ? activity.usage : null;
     const pos = activity.usagePos === 'header' ? 'header' : 'bottom';
     const foot = $('actUsage'), head = $('actUsageHead');
     const key = JSON.stringify([u, pos, new Date().getMinutes()]);
@@ -584,7 +586,16 @@
     // it, until the wheel is used over the list. Only the list scrolls:
     // scrollIntoView could move the page track.
     const ask = openQ && rows.get(`q:${openQ}`);
-    $('act').classList.toggle('asking', !!ask); // before the list is measured: it grows
+    // The unfolded question and its row show whole with Allow / Deny: the usage
+    // line steps aside, and the header too when that isn't enough. Before the
+    // list is measured below: it grows.
+    const act = $('act');
+    act.classList.toggle('ask-open', !!ask);
+    act.classList.remove('ask-tall');
+    if (ask && list.clientHeight) {
+      const above = ask.row.previousElementSibling || ask.row;
+      if (ask.row.offsetTop + ask.row.offsetHeight - above.offsetTop > list.clientHeight) act.classList.add('ask-tall');
+    }
     if (ask && body.classList.contains('open') && page === 2 && list.clientHeight) {
       if (openQ !== scrolledQ) { scrolledQ = openQ; userScrolled = false; }
     }
@@ -592,8 +603,12 @@
       const top = (ask.row.previousElementSibling || ask.row).offsetTop;
       const bottom = ask.row.offsetTop + ask.row.offsetHeight;
       let t = list.scrollTop;
-      if (bottom > t + list.clientHeight) t = bottom - list.clientHeight;
-      if (top < t) t = top;
+      if (bottom - top > list.clientHeight) {
+        t = ask.row.offsetTop; // no room for its row too: the question from its first line
+      } else {
+        if (bottom > t + list.clientHeight) t = bottom - list.clientHeight;
+        if (top < t) t = top;
+      }
       list.scrollTop = t;
     }
     $('actSummary').textContent = [
