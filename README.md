@@ -22,6 +22,12 @@
 
 Shows what is playing in any app that uses Windows' media controls, such as Spotify, web browsers and Media Player. Play, pause, skip, and click or drag the progress bar to seek. The equalizer bars follow the audio that is playing. Click the song name to bring the app that plays it to the front; with Spotify, click the artist to open their profile.
 
+With Spotify's desktop app there is more:
+
+- **Next song:** hover Next to see what plays next. Scroll there to look further down the queue, and click to jump to the song you see. In a song's last 5 seconds the next one shows by itself.
+- **Like:** double-click the cover to add the song to your Liked Songs; a small heart marks songs you like. Double-click again to take it back.
+- **Song facts:** hover the cover for the play count and the year.
+
 <img src="docs/images/music.png" alt="Music page: artwork, title, artist, progress bar, and previous, pause and next buttons">
 
 ### File shelf
@@ -85,6 +91,9 @@ Settings, the shelf and a small timing log are stored in `%APPDATA%\island`. Uni
 |---|---|
 | Open the island | Move the cursor to the top-center edge of the screen |
 | Switch pages | Swipe or scroll on the island, or click the dots at the top |
+| See what plays next (Spotify) | Hover Next; scroll on it for later songs, click to jump to the one shown |
+| Like the song (Spotify) | Double-click the cover |
+| See a song's play count and year (Spotify) | Hover the cover |
 | Seek | Click or drag the progress bar |
 | Go to the player, or to the artist in Spotify | Click the song name, or the artist's name |
 | Add files to the shelf | Drop them on the island |
@@ -124,6 +133,7 @@ Peeks show the project folder name, the status and the tool name, and for a perm
 - The camera and mic dot is tested with the Windows Camera app and Google Meet in Chrome; other apps that use the camera and microphone through Windows should show the same way.
 - Apps that don't use Windows' media controls don't appear, and apps that publish no timeline show no progress bar or seeking.
 - Spotify tells Windows only a song's first artist, so only that artist is shown and linked. Artists that [MusicBrainz](https://musicbrainz.org) doesn't link to Spotify yet, very new ones for example, names several artists share, and artists with more than one Spotify profile open Spotify's search instead of the profile. Clicking the song name of music playing in a browser brings the browser window forward, not the tab.
+- The next song, likes and song facts come from a command-line tool that Spotify ships with its desktop app. It is new and undocumented: with an older Spotify, or if Spotify changes it, these parts stay away and the rest works as usual. Tested with the Microsoft Store version of Spotify.
 - Switching to a Claude Code session brings its terminal window forward, but not a specific Windows Terminal tab, and not a terminal running as administrator. Claude Code sends no event when a turn is interrupted with Esc, so that session shows as idle after 2 minutes.
 
 ## Troubleshooting
@@ -132,7 +142,7 @@ island keeps a small timing log at `%APPDATA%\island\island.log`: when it starte
 
 ## Privacy
 
-The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), asks Windows which apps are using the camera or microphone right now (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events, permission requests and your plan's usage percentages over a local pipe that only your Windows account can write to (and answers permission requests only to an island running as you). The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
+The only network traffic is the update check: every 6 hours the app asks GitHub for the latest release, and downloads the installer when there is a newer one. No identifiers or usage data are sent, and turning off *Update automatically* in Settings stops it. Otherwise the app reads what Windows' media controls publish (artist links come from a list that ships with the app, so looking one up never leaves your PC), asks your Spotify app for the queue, whether you like the song and its play count while the island is open (through Spotify's own tool; the app itself contacts no one for this), asks Windows which apps are using the camera or microphone right now (it never opens either itself), captures the screen behind the island only to blur it (in memory, never saved), listens to your speakers' output only to move the equalizer bars, and, with Claude Code switched on, receives session events, permission requests and your plan's usage percentages over a local pipe that only your Windows account can write to (and answers permission requests only to an island running as you). The timing log holds times and states only, no titles, file names or Claude Code text, and stays on your PC. [SECURITY.md](SECURITY.md) lists everything the app accesses and how to report a vulnerability.
 
 ## How it works
 

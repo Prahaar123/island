@@ -72,7 +72,7 @@ Yatin: people use a touchpad, a mouse or anything else. Windows reports them dif
 
 | Device | What arrives | On Next | Off Next |
 |---|---|---|---|
-| Precision touchpad | `wheelDelta` equals the pixel delta, a zero event when the fingers lift, then momentum | one song per 60 px, at most one per 130 ms, none from momentum | as today |
+| Precision touchpad | `wheelDelta` equals the pixel delta, a zero event when the fingers lift, then momentum | the first song after 30 px, then one per 60 px, at most one per 130 ms, none from momentum | as today |
 | Mouse wheel with clicks | multiples of 120 that differ from the pixel delta, or line/page units | one click, one song; no waiting between clicks | one click, one page, as today |
 | Smooth or free-spinning wheel, older touchpads, pointing sticks | small steps that differ from the pixel delta | one song per 120 units, at most one per 130 ms | as today |
 | Tilt wheel, Shift + wheel | sideways | the page turns | the page turns |

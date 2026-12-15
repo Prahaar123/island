@@ -140,6 +140,23 @@ The song name and, for Spotify, the artist's name are link spans (plain until ho
 - **Artist name:** Spotify gives Windows only a song's first artist, so the artist text is one name (a comma belongs to it: "Tyler, The Creator"). `media/artists.js` looks it up in `artists.tsv` once per artist text and main sends `artists: [{ name, id }]` with the media state. A click opens `spotify:artist:<id>` (22 base-62 characters), or `spotify:search:<name, percent-encoded>` when the list doesn't know the name or several artists share it. A raw space in a search link cuts the query.
 - **`artists.tsv`:** built by `scripts/build-artists.js` from MusicBrainz's JSON dump `artist.tar.xz` (names, aliases and URL relationships are CC0). Keys are normalized names (NFKC, lowercase, straight quotes, single spaces) and aliases except legal names; values the Spotify artist ID of an artist with exactly one Spotify URL that has not ended, or `*` for a key several artists share and for artists with several Spotify profiles (2.9%, e.g. Beyoncé; MusicBrainz doesn't say which is the main one, Spotify's search puts it first). An artist's own name wins over other artists' aliases. Lines are `key\tid`, sorted by the key's UTF-8 bytes. A lookup binary-searches the file by byte offset (about 25 reads of 512 bytes, 0.2 ms) and keeps nothing in memory; it runs once per song. The list ships as `resources/artists.tsv`; without it every artist opens a search. `bun run artists` rebuilds it when MusicBrainz has a newer dump or `FORMAT` in the script changed; `bun run dist` keeps a list built in the last 30 days.
 
+### Next song, like and song facts (Spotify)
+
+Spotify's desktop app ships `spotify_cli.exe`, which answers for the running, logged-in Spotify. It is undocumented. `media/spotify-cli.js` runs it and turns every failure into `null` or `false`; `media/spotify-extras.js` decides when.
+
+- **When:** on open and on a song change while open: `queue list` (~0.3 s), then `library contains` and, once per song, `lookup` for the play count and release date. The queue again when the mouse reaches Next and it is older than 2 s. Nothing while closed or with another player.
+- **Right song:** Windows (media state) and the tool disagree for a moment around a song change. An answer counts only when its current song has the title on show; otherwise one more try after 600 ms. Every payload carries a song number and a queue number, and what arrives or is asked for late is dropped.
+- **Jump:** `queue move <n> 0`, then `next`; the skipped songs stay next in line. With a queue older than 2 s the song is looked up again by its `uid` first.
+- **Page:** `spotify-view.js`. The text beside Next shows 120 ms after the mouse itself moved onto Next, leaves on a click or a song change, and returns when the mouse has left and come back, or on a scroll. In the last 5 seconds it shows by itself, unless one song repeats (`repeat` in the media state). The cover has no tooltip on purpose: the names have theirs.
+
+`next-scroll.js` (no DOM, tested against the real `paging.js`) sits in front of the pager. Each swipe gets one owner at its start, songs or pages, and keeps it until 200 ms of quiet, momentum included. Songs: a swipe that starts on Next, unless it is at least twice as much sideways over three events. Devices are told apart by comparing `wheelDelta` with the pixel delta:
+
+| | Looks like | Songs |
+|---|---|---|
+| Precision touchpad | both equal | first after 30 px of finger travel, then every 60 px, at most one per 130 ms, none from momentum |
+| Wheel with clicks | multiples of 120, or line/page units | one per click, at once; each click goes where the mouse is |
+| Smooth wheel, older touchpad, pointing stick | anything else | one per 120 units, at most one per 130 ms |
+
 ## Equalizer
 
 `eq.js` moves the bars with the audio that is playing.
@@ -273,6 +290,8 @@ Island window (`preload.js`, `window.island`):
 | main → renderer | `media-state` / `media-art` | the helper's `state` (plus `artists: [{ name, id }]` for Spotify) / `{ key, url }` |
 | main → renderer | `shelf` | `[{ id, name, dir, thumb }]` |
 | renderer → main | `media-cmd` | `toggle`, `next`, `prev` or `seek <ms>` (validated) |
+| main → renderer | `spotify` | `{ song, rev, next: [{ name, artist }], liked: boolean or null, facts }` (also in `snapshot`) |
+| renderer → main | `spotify-refresh` / `spotify-jump` / `spotify-like` | none / `{ rev, n }` / `{ song, on }` |
 | renderer → main | `open-player` / `open-artist` | none / index into the media state's `artists` |
 | main → renderer | `privacy` | `{ cam: string[], mic: string[], closed }` (also in `snapshot`) |
 | renderer → main | `hold` | `boolean` (progress-bar drag) |
@@ -293,6 +312,8 @@ main.js                   main process: cursor poller, windows, tray, IPC
 preload.js                window.island bridge
 island.html               island renderer: canvas glass, Music, Shelf and Claude Code pages
 paging.js                 page swiping: follows the fingers, settles with a spring
+next-scroll.js            whether a scroll is for the songs on Next or for the pages
+spotify-view.js           next song beside Next, like and song facts on the cover
 eq.js                     equalizer bars from system audio loopback
 activity-view.js          Claude Code peeks, page, banner and sounds
 activity-rows.js          which subagent lines show under a session (also loads in Node, for tests)
@@ -313,6 +334,8 @@ tray-visibility.js        keeps the tray icon on the taskbar
 media/smtc.cs             WinRT media bridge and camera/mic watcher (C# 5)
 media/helper.js           compiles, starts and reads smtc.exe
 media/artists.js          artist name -> Spotify ID lookup in artists.tsv
+media/spotify-cli.js      runs Spotify's own command-line tool
+media/spotify-extras.js   when to read the queue, like and facts; jump and like
 scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js, store-images.js (tiles), png.js
 store/extensions.xml      Store package: islandctl.exe's alias and the startup task
 store/appxmanifest.xml    Store package manifest: electron-builder's template + borderless capture

@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last updated: 2026-12-11. Applies to island for Windows, from the Microsoft Store and from GitHub.*
+*Last updated: 2026-12-15. Applies to island for Windows, from the Microsoft Store and from GitHub.*
 
 **island collects no personal information.** It has no accounts, no analytics, no advertising and no server of its own. What it reads stays on your PC.
 
@@ -9,6 +9,7 @@
 | What | Why | Kept? |
 |---|---|---|
 | The song that is playing: title, artist, artwork, position, and which app plays it | To show it and control it | No, only in memory |
+| With Spotify, while the island is open: the next songs in your queue, whether you like the playing song, and its play count and year. island asks your own Spotify app, through a tool Spotify installs with it | To show the next song, the heart and the song facts | No, only in memory |
 | The part of the screen behind the island, while it is open with the glass background | To blur it into the glass | No, only in memory, never saved |
 | The sound your PC plays, while the island is open and something plays | To move the equalizer bars | No, never recorded. The microphone is never opened |
 | Which apps use the camera or microphone right now | To show the camera and mic dot | No. island never opens the camera or microphone itself |
@@ -26,6 +27,8 @@ Your settings, the shelf list and a small log of times (no titles, file names or
 ## Changes to other apps
 
 If you turn *Claude Code* on, island adds its hooks to Claude Code's own settings file, after making a backup. Turning it off removes them. Nothing is changed unless you do this.
+
+With Spotify, double-clicking the cover adds the song to your Liked Songs or takes it out, and clicking a later song on Next moves it to the front of your queue and plays it. island does neither on its own.
 
 ## Removing your data
 
