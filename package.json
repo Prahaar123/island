@@ -49,6 +49,8 @@
       "tray-visibility.js",
       "media/helper.js",
       "media/artists.js",
+      "media/spotify-cli.js",
+      "media/spotify-extras.js",
       "package.json"
     ],
     "extraResources": [

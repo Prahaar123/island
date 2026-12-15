@@ -1,0 +1,188 @@
+// The next songs, the like and the song facts of the song Spotify is playing, read with
+// Spotify's own tool (spotify-cli.js) while the island is open, and the two things the
+// page can ask for: jump to a song in the queue, like the playing song.
+//
+// Two programs tell the song: Windows (media state, what the island shows) and the tool.
+// Around a song change they disagree for a moment, so an answer counts only when its
+// current song is the one shown, and everything belongs to a song number: what arrives
+// late, or is asked for late, for another song is dropped.
+const { EventEmitter } = require('events');
+const { isSpotify, normalize } = require('./artists');
+const { factsText, isTrack } = require('./spotify-cli');
+
+const MAX_NEXT = 20;      // songs the page can scroll through
+const FRESH_MS = 2000;    // an older queue is read again when it matters
+const FACTS_KEPT = 200;
+
+class SpotifyExtras extends EventEmitter {
+  constructor({ cli, artist = (t) => t, now = Date.now, retryMs = 600 }) {
+    super();
+    this.cli = cli;
+    this.artist = artist;
+    this.now = now;
+    this.retryMs = retryMs;
+    this.active = false;   // open, with a song of Spotify's
+    this.key = '';         // the song shown
+    this.title = '';
+    this.song = 0;         // goes up with every song
+    this.rev = 0;          // goes up with every different queue
+    this.uri = null;
+    this.list = [];        // the tool's entries behind payload.next
+    this.liked = null;
+    this.facts = '';
+    this.factsOf = new Map();
+    this.readAt = -Infinity;
+    this.seq = 0;          // the read that counts
+    this.reading = false;
+    this.retryTimer = null;
+    this.jumping = false;
+    this.likes = Promise.resolve();
+    this.likesWaiting = 0;
+    this.likeSeq = 0;
+  }
+
+  // What the page gets: names and numbers, no links.
+  get payload() {
+    return {
+      song: this.song, rev: this.rev,
+      next: this.list.map((t) => ({ name: t.name, artist: this.artist(t.artist) })),
+      liked: this.liked, facts: this.facts,
+    };
+  }
+
+  changed() { this.emit('change', this.payload); }
+
+  // On open, on close and with every media state (the same song comes every few seconds).
+  update({ open, media }) {
+    const ours = !!media && !media.none && isSpotify(media.app) && !!media.title;
+    const key = ours ? [media.app, media.title, media.artist].join('\u0001') : '';
+    const was = this.active;
+    this.active = !!open && ours;
+    if (key !== this.key) {
+      this.key = key;
+      this.title = ours ? media.title : '';
+      this.stop();
+      this.song++;
+      this.rev++;
+      this.uri = null;
+      this.liked = null;
+      this.facts = '';
+      const had = this.list.length;
+      this.list = [];
+      if (ours || had) this.changed();
+      if (this.active) { this.cli.setApp(media.app); this.read(true); }
+    } else if (this.active && !was) {
+      this.cli.setApp(media.app);
+      this.read(true);
+    } else if (!this.active && was) {
+      this.stop();
+    }
+  }
+
+  // Forget the read in progress and a planned retry.
+  stop() {
+    this.seq++;
+    this.reading = false;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  // The mouse reached Next.
+  refresh() {
+    if (!this.active || this.reading || this.retryTimer || this.now() - this.readAt <= FRESH_MS) return;
+    this.read(false);
+  }
+
+  // `full`: the like and the facts too, not only the queue.
+  async read(full, again = false) {
+    if (!this.cli.available) return;
+    this.stop();
+    const seq = this.seq;
+    this.reading = true;
+    const q = await this.cli.queue();
+    if (seq !== this.seq) return;
+    if (!q || normalize(q.current.name) !== normalize(this.title)) {
+      this.reading = false;
+      if (!again) this.retryTimer = setTimeout(() => { this.retryTimer = null; this.read(full, true); }, this.retryMs);
+      else if (this.list.length) { this.setList([]); this.changed(); }
+      return;
+    }
+    this.readAt = this.now();
+    this.uri = isTrack(q.current.uri) ? q.current.uri : null;
+    if (this.setList(q.next)) this.changed();
+    if (!full || !this.uri) { this.reading = false; return; }
+    const uri = this.uri, likeSeq = this.likeSeq;
+    const liked = await this.cli.liked(uri);
+    if (seq !== this.seq) return;
+    if (likeSeq === this.likeSeq && liked !== this.liked) { this.liked = liked; this.changed(); }
+    if (!this.factsOf.has(uri)) {
+      const f = await this.cli.facts(uri);
+      if (f) {
+        if (this.factsOf.size >= FACTS_KEPT) this.factsOf.delete(this.factsOf.keys().next().value);
+        this.factsOf.set(uri, factsText(f));
+      }
+      if (seq !== this.seq) return;
+    }
+    this.reading = false;
+    const facts = this.factsOf.get(uri) || '';
+    if (facts !== this.facts) { this.facts = facts; this.changed(); }
+  }
+
+  // True when the queue is another one; the same one keeps its number, so that a click
+  // made while it was read again still counts.
+  setList(next) {
+    const list = next.slice(0, MAX_NEXT);
+    const id = (l) => l.map((t) => t.uid + ' ' + t.uri).join('\n');
+    if (id(list) === id(this.list)) return false;
+    this.list = list;
+    this.rev++;
+    return true;
+  }
+
+  // Play the song at place n (0 = the next one) of the queue numbered `rev`. The songs
+  // before it stay next in line. Resolves to whether Spotify was told to.
+  async jump(rev, n) {
+    const want = Number.isSafeInteger(n) ? this.list[n] : null;
+    if (this.jumping || !this.active || rev !== this.rev || !want) return false;
+    this.jumping = true;
+    try {
+      const song = this.song;
+      let at = n;
+      if (this.now() - this.readAt > FRESH_MS) {
+        const q = await this.cli.queue();
+        if (!q || song !== this.song) return false;
+        at = q.next.findIndex((t) => t.uid === want.uid && t.uri === want.uri);
+        if (at < 0) {
+          if (this.setList(q.next)) this.changed();
+          return false;
+        }
+      }
+      if (at > 0 && !(await this.cli.move(at, 0))) return false;
+      // The song ended by itself meanwhile: the wanted one is already playing.
+      if (song !== this.song) return true;
+      return await this.cli.next();
+    } finally {
+      this.jumping = false;
+    }
+  }
+
+  // Like (or stop liking) the playing song, if it is still song number `song`.
+  async like(song, on) {
+    const uri = this.uri;
+    if (!this.active || song !== this.song || !uri || this.liked === null) return false;
+    this.likeSeq++;
+    this.likesWaiting++;
+    const run = this.likes.then(() => this.cli.setLiked(uri, !!on));
+    this.likes = run.catch(() => {});
+    const ok = await run;
+    this.likesWaiting--;
+    if (song === this.song) {
+      if (ok) this.liked = !!on;
+      // The page already shows its guess: confirm it, or put it back.
+      if (!this.likesWaiting) this.changed();
+    }
+    return ok;
+  }
+}
+
+module.exports = { SpotifyExtras };

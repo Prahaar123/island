@@ -124,4 +124,16 @@ function artistTarget(state, i) {
   return SPOTIFY_ID.test(a.id || '') ? 'spotify:artist:' + a.id : 'spotify:search:' + encodeURIComponent(a.name);
 }
 
-module.exports = { normalize, ArtistIndex, ArtistResolver, isSpotify, artistTarget, SPOTIFY_ID };
+// The first artist of a list joined with commas (Spotify's tool: "AP Dhillon, Shinda
+// Kahlon"). A comma can be part of a name ("Tyler, The Creator"), so the longest
+// beginning the artist list knows counts, else the part before the first comma.
+function firstArtist(text, index) {
+  const parts = String(text == null ? '' : text).split(', ');
+  for (let n = Math.min(parts.length, 4); n > 1; n--) {
+    const name = parts.slice(0, n).join(', ');
+    if (index && index.find(name)) return name;
+  }
+  return parts[0].trim();
+}
+
+module.exports = { normalize, ArtistIndex, ArtistResolver, isSpotify, artistTarget, firstArtist, SPOTIFY_ID };

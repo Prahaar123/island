@@ -157,6 +157,10 @@ static class Smtc {
         sb.Append(",\"position\":").Append((long)position.TotalMilliseconds);
         sb.Append(",\"duration\":").Append((long)duration.TotalMilliseconds);
         sb.Append(",\"updatedAt\":").Append(updated);
+        // none, track or list: with one song on repeat, the queue's next song isn't what plays next.
+        string repeat = "none";
+        try { var r = playback.AutoRepeatMode; if (r != null) repeat = r.ToString().ToLowerInvariant(); } catch (Exception) { }
+        Field(sb, "repeat", repeat);
         Flag(sb, "canToggle", controls.IsPlayPauseToggleEnabled);
         Flag(sb, "canNext", controls.IsNextEnabled);
         Flag(sb, "canPrev", controls.IsPreviousEnabled);

@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  normalize, ArtistIndex, ArtistResolver, isSpotify, artistTarget,
+  normalize, ArtistIndex, ArtistResolver, isSpotify, artistTarget, firstArtist,
 } = require('../media/artists');
 
 const KARAN = '6DARBhWbfcS9E4yJzcliqQ';
@@ -129,4 +129,17 @@ test('artistTarget', () => {
   assert.strictEqual(artistTarget({ ...s, artists: [{ name: 'x', id: 'bad"id' }] }, 0), 'spotify:search:x');
   assert.strictEqual(artistTarget({ app: s.app }, 0), null);
   assert.strictEqual(artistTarget(null, 0), null);
+});
+
+test('firstArtist: a comma can be part of the name', () => {
+  const known = new Set(['Tyler, The Creator', 'Earth, Wind & Fire', 'AP Dhillon']);
+  const index = { find: (n) => (known.has(n) ? { id: null } : null) };
+  assert.strictEqual(firstArtist('AP Dhillon, Shinda Kahlon', index), 'AP Dhillon');
+  assert.strictEqual(firstArtist('Tyler, The Creator, Kali Uchis', index), 'Tyler, The Creator');
+  assert.strictEqual(firstArtist('Earth, Wind & Fire', index), 'Earth, Wind & Fire');
+  assert.strictEqual(firstArtist('Unknown, Other', index), 'Unknown');
+  assert.strictEqual(firstArtist('Solo', index), 'Solo');
+  assert.strictEqual(firstArtist('', index), '');
+  assert.strictEqual(firstArtist(undefined, index), '');
+  assert.strictEqual(firstArtist('A, B', null), 'A');
 });

@@ -15,7 +15,9 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { MediaHelper } = require('./media/helper');
-const { ArtistIndex, ArtistResolver, isSpotify, artistTarget } = require('./media/artists');
+const { ArtistIndex, ArtistResolver, isSpotify, artistTarget, firstArtist } = require('./media/artists');
+const { SpotifyCli } = require('./media/spotify-cli');
+const { SpotifyExtras } = require('./media/spotify-extras');
 const { Settings } = require('./settings');
 const { Shelf } = require('./shelf');
 const { trayImage } = require('./icon');
@@ -87,6 +89,8 @@ const artistIndex = new ArtistIndex(process.env.ISLAND_ARTISTS
   || (app.isPackaged ? path.join(process.resourcesPath, 'artists.tsv') : path.join(__dirname, 'media', 'artists.tsv')));
 const artists = new ArtistResolver(artistIndex);
 let artistsChecked = false;
+// Next songs, like and song facts from Spotify's own command-line tool, while the island is open.
+const extras = new SpotifyExtras({ cli: new SpotifyCli(), artist: (text) => firstArtist(text, artistIndex) });
 const shelf = new Shelf(app.getPath('userData'));
 
 // Chromium marks a window's page hidden while other windows cover it, and
@@ -348,6 +352,7 @@ function openIsland(d, page = 0) {
   send('open-page', page);
   openAskedAt = Date.now();
   send('island-state', 'open');
+  extras.update({ open: true, media: media.state });
   hub.setIslandOpen(true); // a showing peek gives way; news comes as banners while open
   refreshTheme();
   refreshClaude();
@@ -372,6 +377,7 @@ function closeIsland() {
   // Hiding it, or moving it off-screen, after a click made Electron stop
   // delivering clicks to it on later opens: the controls went dead.
   setMouse(false);
+  extras.update({ open: false, media: media.state });
   hub.setIslandOpen(false); // a needs-you still waiting peeks again
 }
 
@@ -831,9 +837,21 @@ ipcMain.on('open-artist', (_e, i) => {
   diag.write('open-artist', target.startsWith('spotify:artist:') ? 'profile' : 'search');
 });
 
+extras.on('change', (p) => send('spotify', p));
+ipcMain.on('spotify-refresh', () => extras.refresh());
+// The page sends only numbers; the songs they stand for are in main's own copy.
+ipcMain.on('spotify-jump', async (_e, m) => {
+  const ok = await extras.jump(m && m.rev, m && m.n);
+  diag.write('spotify jump', (m && m.n) + 1, ok ? 'ok' : 'not done');
+});
+ipcMain.on('spotify-like', async (_e, m) => {
+  const ok = await extras.like(m && m.song, !!(m && m.on));
+  diag.write('spotify like', ok ? 'ok' : 'not done');
+});
+
 ipcMain.handle('snapshot', async () => ({
   config: config(), media: media.state, art: media.art, shelf: await shelfPayload(), activity: activityPayload(),
-  privacy: privacyPayload(),
+  privacy: privacyPayload(), spotify: extras.payload,
 }));
 
 // Camera and mic in use (smtc.exe watches Windows' privacy records): the dot,
@@ -1031,6 +1049,7 @@ media.on('state', (s) => {
     s.artists = artists.resolve(s.artist);
   }
   send('media-state', s);
+  extras.update({ open: isOpen, media: s });
   if (tray) tray.setToolTip(trayTooltip());
 });
 media.on('art', (a) => send('media-art', a));

@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('island', {
   // Song name / artist name clicked (main looks the artist up in its own state by index).
   openPlayer: () => ipcRenderer.send('open-player'),
   openArtist: (i) => ipcRenderer.send('open-artist', Number(i)),
+  // Spotify only (media/spotify-extras.js): { song, rev, next: [{ name, artist }], liked: true | false | null, facts }
+  onSpotify: listen('spotify'),
+  spotifyRefresh: () => ipcRenderer.send('spotify-refresh'), // the mouse reached Next
+  spotifyJump: (rev, n) => ipcRenderer.send('spotify-jump', { rev: Number(rev), n: Number(n) }),
+  spotifyLike: (song, on) => ipcRenderer.send('spotify-like', { song: Number(song), on: !!on }),
   debug: (msg) => ipcRenderer.send('debug', String(msg)),
   // island.log (diag-log.js): open timings, page visibility, frame gaps, swipes on Ctrl+Alt+D
   diagOpen: (t) => ipcRenderer.send('diag', {
