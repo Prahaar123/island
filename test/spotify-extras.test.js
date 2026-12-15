@@ -262,6 +262,7 @@ test('like: the page shows it at once; a refusal puts it back', async () => {
   assert.strictEqual(s.x.payload.liked, true);
   const no = s.x.like(s.x.payload.song, false);
   await tick();
+  assert.strictEqual(s.x.payload.liked, false, 'anything else sent meanwhile carries the new state');
   await s.answer('setLiked', false);
   assert.strictEqual(await no, false);
   assert.strictEqual(s.seen.at(-1).liked, true);

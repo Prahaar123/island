@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <style>
+  @property --fade-in { syntax: '<length>'; inherits: true; initial-value: 0px; }
   :root {
     /* Expanded size: must match SHAPE_W / SHAPE_H / SHELF_H in main.js */
     --w: 380px;
@@ -262,6 +263,24 @@
   .icon-pause { display: none; }
   .playing .icon-play { display: none; }
   .playing .icon-pause { display: inline; }
+
+  /* The next song beside Next (spotify-view.js): plain text in the free strip between the
+     button and the edge, lighter than the playing song's name, so it reads as the
+     button's label. Covers nothing and never takes the mouse. */
+  .side {
+    position: absolute; left: 272px; right: 18px; top: 98px; height: 34px; pointer-events: none;
+    opacity: 0; transform: translateX(-5px); transition: opacity 140ms ease, transform 200ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  .side.on { opacity: 1; transform: none; }
+  .side-text { display: flex; flex-direction: column; justify-content: center; height: 100%; }
+  .side-line { overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 14px; color: var(--label-2); }
+  .side-line:first-child { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--label); opacity: 0.86; }
+  .side-line span { display: inline-block; white-space: pre; }
+  .side-line b { font-weight: 500; color: var(--label); opacity: 0.86; }
+  .side-line.long {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-in), #000 calc(100% - 12px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 var(--fade-in), #000 calc(100% - 12px), transparent);
+  }
 
   /* ===== Pages: Music, Shelf and Claude Code side by side; scrolling on the
      island moves between them. paging.js moves the track (inline transform). ===== */
@@ -609,6 +628,10 @@
             <svg viewBox="0 0 24 24"><path d="M4.1 6.5 12.6 12 4.1 17.5Z M13.1 6.5 21.6 12 13.1 17.5Z"/></svg>
           </button>
         </div>
+        <div class="side" id="side" aria-hidden="true"><div class="side-text" id="sideText">
+          <div class="side-line" id="sideName"><span></span></div>
+          <div class="side-line" id="sideArtist"><span></span></div>
+        </div></div>
         </section>
         <section class="pg away" id="pgShelf">
         <div class="shelf" id="shelf">
@@ -665,6 +688,7 @@
     </div>
   </div>
 <script src="paging.js"></script>
+<script src="next-scroll.js"></script>
 <script>
   // ===== Spring ==============================================================
   // Damped spring sampled into a CSS linear() easing, so CSS transitions
@@ -1006,6 +1030,10 @@
 
   // ===== Media ===============================================================
 
+  // The next song beside Next: spotify-view.js fills these in. `armed`: scrolling on Next
+  // is for the songs (next-scroll.js). `click` returns true when it took the click.
+  const nextSong = { armed: false, step() {}, click: () => false, songChanged() {}, tick() {}, disarm() {}, onSpotify() {} };
+
   let media = { none: true };
   let mediaAt = Date.now();
   let artUrl = null;
@@ -1040,6 +1068,7 @@
     $('fill').style.transform = `scaleX(${dur ? pos / dur : 0})`;
     $('elapsed').textContent = fmt(pos);
     $('remaining').textContent = '-' + fmt(dur - pos);
+    nextSong.tick(dur && scrubMs === null ? dur - pos : null);
   }
 
   const isIdle = () => media.none || (!media.title && !media.artist);
@@ -1052,6 +1081,7 @@
     // A different song while the island is open slides in; closed, it just swaps.
     const song = idle ? '' : [media.app, media.title, media.artist].join('\u0001');
     const changed = shownSong && song && song !== shownSong;
+    if (song !== shownSong) nextSong.songChanged();
     shownSong = song;
     // Names render when the new song slides in (from the media at that moment), not
     // during the slide-out, when more states for the same song can arrive.
@@ -1391,6 +1421,7 @@
     } else {
       body.classList.remove('open');
       clearInterval(progressTimer);
+      nextSong.disarm();
       dragDepth = 0;
       setDragOver(false); // a drag that left without a dragleave
       setSelecting(false);
@@ -1426,7 +1457,7 @@
     if (l.dataset.link === 'player') window.island.openPlayer();
     else if (l.dataset.artist !== undefined) window.island.openArtist(Number(l.dataset.artist));
   });
-  $('next').addEventListener('click', () => { lastSkip = { dir: 1, at: Date.now() }; window.island.media('next'); });
+  $('next').addEventListener('click', () => { lastSkip = { dir: 1, at: Date.now() }; if (!nextSong.click()) window.island.media('next'); });
   $('prev').addEventListener('click', () => { lastSkip = { dir: -1, at: Date.now() }; window.island.media('prev'); });
   // Click or drag anywhere on the bar's grab area; seek on release.
   const scrub = $('scrub');
@@ -1491,6 +1522,7 @@
     onPage: (p) => { page = p; renderDots(); },
     onRender: (x) => {
       $('pages').style.transform = `translateX(${-x}px)`;
+      if (Math.abs(x) > 0.5) nextSong.disarm(); // Next is moving, or away
       const near = Math.round(x / PAGE_W);
       if (near !== nearPage) {
         nearPage = near;
@@ -1505,6 +1537,16 @@
     pagerRaf = requestAnimationFrame(step);
   }
   pager.jump(0);
+
+  // Who a scroll belongs to: the songs on Next, or the pages (next-scroll.js).
+  const nextScroll = createNextScroll({
+    onStep: (dir) => nextSong.step(dir),
+    toPages: (e) => {
+      pager.wheel({ t: e.t, dx: e.dx, dy: e.dy, notch: e.kind === 'click' });
+      runPager();
+    },
+    pagesActive: (t) => pager.active(t),
+  });
 
   // Dots, a file dragged in: slide there.
   function setPage(p) {
@@ -1539,7 +1581,7 @@
   let tilesScrolledAt = 0;
   $('tiles').addEventListener('scroll', () => { tilesScrolledAt = performance.now(); });
   // The last swipes, for island.log on Ctrl+Alt+D right after a glitch:
-  // [ms, deltaX, deltaY, page], the same shape as the recordings the pager was tuned on.
+  // [ms, deltaX, deltaY, page, 1 when the mouse was on Next for the songs], the same shape as the recordings the pager was tuned on.
   const wheelLog = [];
   window.island.onDiagDump(() => {
     const since = performance.now() - 15000;
@@ -1551,7 +1593,7 @@
   addEventListener('wheel', (e) => {
     if (!body.classList.contains('open')) return;
     const r1 = (v) => Math.round(v * 10) / 10; // touchpad deltas can be fractional at 125%
-    wheelLog.push([Math.round(e.timeStamp), r1(e.deltaX), r1(e.deltaY), page]);
+    wheelLog.push([Math.round(e.timeStamp), r1(e.deltaX), r1(e.deltaY), page, ...(nextSong.armed ? [1] : [])]);
     if (wheelLog.length > 600) wheelLog.splice(0, wheelLog.length - 600);
     const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (!pager.active(e.timeStamp)) {
@@ -1571,13 +1613,10 @@
     e.preventDefault();
     // Lines or pages (a wheel set to scroll by screens) to px.
     const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? PAGE_W : 1;
-    // A mouse wheel click: Chromium reports 120 per click in wheelDelta and
-    // ~100 px in deltaY; a touchpad reports the same number in both.
-    const wd = sideways ? e.wheelDeltaX : e.wheelDeltaY;
-    const d = sideways ? e.deltaX : e.deltaY;
-    const notch = e.deltaMode !== 0 || (wd !== 0 && wd % 120 === 0 && Math.abs(Math.abs(wd) - Math.abs(d)) > 1);
-    pager.wheel({ t: e.timeStamp, dx: e.deltaX * k, dy: e.deltaY * k, notch });
-    runPager();
+    nextScroll.wheel({
+      t: e.timeStamp, dx: e.deltaX * k, dy: e.deltaY * k, ux: -e.wheelDeltaX, uy: -e.wheelDeltaY,
+      kind: wheelKind(e), ctrl: e.ctrlKey,
+    }, nextSong.armed);
   }, { passive: false });
 
   function renderShelf(items) {
@@ -1773,9 +1812,11 @@
     if (snap.art) onArt(snap.art);
     onPrivacy(snap.privacy);
     renderShelf(snap.shelf);
+    nextSong.onSpotify(snap.spotify);
   });
 </script>
 <script src="eq.js"></script>
+<script src="spotify-view.js"></script>
 <script src="activity-rows.js"></script>
 <script src="activity-view.js"></script>
 </body>

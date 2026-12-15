@@ -28,7 +28,8 @@ class SpotifyExtras extends EventEmitter {
     this.rev = 0;          // goes up with every different queue
     this.uri = null;
     this.list = [];        // the tool's entries behind payload.next
-    this.liked = null;
+    this.liked = null;     // what the page shows: a like counts at once ...
+    this.confirmed = null; // ... and goes back to this when Spotify refuses
     this.facts = '';
     this.factsOf = new Map();
     this.readAt = -Infinity;
@@ -65,7 +66,7 @@ class SpotifyExtras extends EventEmitter {
       this.song++;
       this.rev++;
       this.uri = null;
-      this.liked = null;
+      this.liked = this.confirmed = null;
       this.facts = '';
       const had = this.list.length;
       this.list = [];
@@ -114,7 +115,7 @@ class SpotifyExtras extends EventEmitter {
     const uri = this.uri, likeSeq = this.likeSeq;
     const liked = await this.cli.liked(uri);
     if (seq !== this.seq) return;
-    if (likeSeq === this.likeSeq && liked !== this.liked) { this.liked = liked; this.changed(); }
+    if (likeSeq === this.likeSeq && liked !== this.liked) { this.liked = this.confirmed = liked; this.changed(); }
     if (!this.factsOf.has(uri)) {
       const f = await this.cli.facts(uri);
       if (f) {
@@ -172,14 +173,14 @@ class SpotifyExtras extends EventEmitter {
     if (!this.active || song !== this.song || !uri || this.liked === null) return false;
     this.likeSeq++;
     this.likesWaiting++;
+    this.liked = !!on;
     const run = this.likes.then(() => this.cli.setLiked(uri, !!on));
     this.likes = run.catch(() => {});
     const ok = await run;
     this.likesWaiting--;
     if (song === this.song) {
-      if (ok) this.liked = !!on;
-      // The page already shows its guess: confirm it, or put it back.
-      if (!this.likesWaiting) this.changed();
+      if (ok) this.confirmed = !!on;
+      if (!this.likesWaiting) { this.liked = this.confirmed; this.changed(); }
     }
     return ok;
   }

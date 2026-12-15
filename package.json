@@ -33,6 +33,8 @@
       "settings-preload.js",
       "island.html",
       "paging.js",
+      "next-scroll.js",
+      "spotify-view.js",
       "eq.js",
       "activity-view.js",
       "activity-rows.js",

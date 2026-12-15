@@ -1,0 +1,170 @@
+// The next song beside the Next button, and scrolling there through the queue. Spotify
+// only: main (media/spotify-extras.js) sends the songs; without them nothing here shows
+// and the Music page works as it does for any other player.
+// Loaded after island.html's own script, whose globals it uses ($, body, page, pager,
+// PAGE_W, media, isPlaying, reduceMotion) and whose `nextSong` hooks it fills in.
+(() => {
+  const DWELL_MS = 120;      // the mouse on Next before the text shows
+  const LAST_MS = 5000;      // the text shows by itself this close to the end of a song
+  const JUMP_MS = 1500;      // clicks wait for a jump (two commands to Spotify) this long
+  const next = $('next'), side = $('side'), line = $('sideName');
+
+  let list = [], rev = 0;
+  let at = 0;                // the song shown: 0 = the next one
+  let over = false;          // the mouse itself moved onto Next, with Music at rest
+  let hover = false;         // ... long enough, and Next wasn't clicked since
+  let spent = false;         // clicked, or the song changed: stay away until the mouse comes back
+  let auto = false;          // the last seconds of the song
+  let shown = false;
+  let timer = 0, jumpAt = 0, roll = [];
+
+  const nth = (n) => n + (n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+  const usable = () => list.length > 0 && !next.disabled;
+
+  // A name wider than its line waits, scrolls to its end, waits and returns.
+  function rollName() {
+    roll.forEach((a) => a.cancel());
+    roll = [];
+    for (const l of [line, $('sideArtist')]) l.classList.toggle('long', l.firstElementChild.offsetWidth > l.clientWidth);
+    const text = line.firstElementChild;
+    if (!shown || reduceMotion.matches || !line.classList.contains('long')) return;
+    const d = text.offsetWidth - line.clientWidth + 12, go = d / 32 * 1000, all = go + 2500;
+    const when = [0, 1000 / all, (1000 + go) / all, (2100 + go) / all, 1];
+    const run = (el, frames) => el.animate(frames.map((f, i) => ({ ...f, offset: when[i] })), { duration: all, iterations: Infinity });
+    roll = [
+      run(text, [0, 0, -d, -d, 0].map((x) => ({ transform: `translateX(${x}px)` }))),
+      run(line, [0, 0, 10, 10, 0].map((x) => ({ '--fade-in': x + 'px' }))),
+    ];
+  }
+
+  function label() {
+    const s = list[at];
+    line.firstElementChild.textContent = s.name;
+    const who = $('sideArtist').firstElementChild;
+    who.textContent = at && s.artist ? ' · ' + s.artist : s.artist;
+    if (at) {
+      const place = document.createElement('b');
+      place.textContent = nth(at + 1);
+      who.prepend(place);
+    }
+    rollName();
+  }
+
+  function render() {
+    const want = (hover || auto) && usable();
+    if (want === shown) return;
+    shown = want;
+    if (want) { at = 0; label(); }
+    side.classList.toggle('on', want);
+    if (!want) rollName();
+  }
+
+  // Next's own tooltip would cover the text, so it is there only without songs.
+  function describe() {
+    const s = usable() ? list[0] : null;
+    if (s) next.removeAttribute('title');
+    else next.title = 'Next';
+    next.setAttribute('aria-label', s ? `Next: ${s.name}${s.artist ? ' by ' + s.artist : ''}` : 'Next');
+    nextSong.armed = over && usable();
+  }
+
+  function leave() {
+    over = hover = spent = false;
+    clearTimeout(timer);
+    if (shown && auto && at) { at = 0; label(); }
+    describe();
+    render();
+  }
+
+  function arrive() {
+    over = true;
+    describe();
+    window.island.spotifyRefresh();
+    clearTimeout(timer);
+    timer = setTimeout(() => { hover = over && !spent; render(); }, DWELL_MS);
+  }
+
+  // Moved by hand only: a page or a fresh layout sliding under a resting mouse sends
+  // events too, without movement.
+  next.addEventListener('pointermove', (e) => {
+    if (over || (!e.movementX && !e.movementY) || page !== 0 || !body.classList.contains('open')) return;
+    if (Math.abs(pager.pos) < 0.5) arrive();
+  });
+  next.addEventListener('pointerleave', leave);
+
+  nextSong.disarm = () => { if (over || shown) { auto = false; leave(); } };
+
+  nextSong.step = (dir) => {
+    if (!usable()) return;
+    if (!shown) { spent = false; hover = true; render(); return; } // scrolling asks for it, also after a click
+    hover = true;
+    const to = Math.max(0, Math.min(list.length - 1, at + dir));
+    if (to === at) return;
+    at = to;
+    label();
+    if (reduceMotion.matches) return;
+    $('sideText').animate([{ transform: `translateY(${dir * 9}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 170, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)' });
+  };
+
+  // Next was clicked. True: handled here (a jump to the song shown).
+  nextSong.click = () => {
+    const now = performance.now();
+    if (now < jumpAt) return true;
+    const n = shown ? at : 0;
+    clearTimeout(timer);
+    spent = over;
+    hover = auto = false;
+    render();
+    if (!n) return false;
+    jumpAt = now + JUMP_MS;
+    window.island.spotifyJump(rev, n);
+    return true;
+  };
+
+  nextSong.songChanged = () => {
+    clearTimeout(timer);
+    jumpAt = 0;
+    spent = over;
+    hover = auto = false;
+    list = [];
+    describe();
+    render();
+  };
+
+  // With every progress update: `left` ms to the end, null when unknown.
+  let autoFor = -1; // the last seconds show once per song, and not again after a click
+  nextSong.tick = (left) => {
+    const end = left !== null && left <= LAST_MS && isPlaying() && media.repeat !== 'track'
+      && page === 0 && body.classList.contains('open') && usable();
+    if (!end) {
+      if (left === null || left > LAST_MS) autoFor = -1;
+      if (auto) { auto = false; render(); }
+    } else if (!auto && autoFor !== song) {
+      autoFor = song;
+      auto = true;
+      render();
+    }
+    if (next.disabled && shown) { describe(); render(); }
+  };
+
+  let song = 0;
+  function onSpotify(p) {
+    if (!p) return;
+    const was = list[at];
+    song = p.song;
+    if (p.rev !== rev || !list.length) {
+      rev = p.rev;
+      list = Array.isArray(p.next) ? p.next : [];
+      if (shown && usable()) { // the queue changed under the mouse: stay on the song shown if it is still there
+        const i = was ? list.findIndex((s) => s.name === was.name && s.artist === was.artist) : -1;
+        at = at && i > 0 ? i : 0;
+        label();
+      }
+    }
+    describe();
+    render();
+  }
+  nextSong.onSpotify = onSpotify;
+  window.island.onSpotify(onSpotify);
+})();
