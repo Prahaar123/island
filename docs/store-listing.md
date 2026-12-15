@@ -27,6 +27,8 @@ Answer the questionnaire as a utility. island has no violence, no purchases, no 
 >
 > Music from any app: play, pause, skip and seek, with artwork and an equalizer that follows the real sound. Click the song name to go to the app that plays it.
 >
+> With Spotify's desktop app: see the next song beside the Next button, scroll there through the queue and jump to any song, like a song by double-clicking its cover, and see its play count.
+>
 > A file shelf: drop files on the island, switch to another app or folder, and drag them out again.
 >
 > A camera and microphone dot: green when an app uses your camera, orange for the microphone.
@@ -39,11 +41,22 @@ Answer the questionnaire as a utility. island has no violence, no purchases, no 
 
 - Now playing from any app, with play, pause, skip and seek
 - Equalizer that follows the real sound
+- Spotify: next song, queue, likes and play counts
 - File shelf: drop files in, drag them out anywhere
 - Camera and microphone in-use dot
 - Glass that blurs your desktop, or a solid background
 - Hidden from screen sharing, screenshots and recordings
 - Claude Code sessions and permission questions (optional)
+
+**What's new in this version** (1.1.0)
+
+> New with Spotify's desktop app:
+> - Hover Next to see the next song. It also shows by itself in a song's last 5 seconds.
+> - Scroll on Next to look down the queue, and click to jump to the song you see.
+> - Double-click the cover to like the song.
+> - Hover the cover for the play count and year.
+>
+> Also fixed: no more pink outline around the screen while the island is open, and the Claude Code page always shows its Allow and Deny buttons.
 
 **Screenshots:** 1536x800, rendered by `scripts/readme-images.js` (see CONTRIBUTING): `store-music`, `store-shelf`, `store-ask`, `store-claude`.
 
@@ -59,4 +72,4 @@ Answer the questionnaire as a utility. island has no violence, no purchases, no 
 >
 > The island is excluded from screen capture on purpose, so it does not appear in screenshots or screen recordings. Please look at the screen itself to test it.
 >
-> To see the music page, play anything in a browser or a music app. No account is needed. "Claude Code" in Settings is optional. It is off by default and can't be turned on when Claude Code is not installed. Turning it on adds hooks to Claude Code's settings file after a backup; turning it off removes them.
+> To see the music page, play anything in a browser or a music app. No account is needed. With the Spotify desktop app installed and playing, the island also shows the next songs, the like and the play count. It reads them through `spotify_cli.exe`, which Spotify installs with its own app. Without Spotify these parts don't show. "Claude Code" in Settings is optional. It is off by default and can't be turned on when Claude Code is not installed. Turning it on adds hooks to Claude Code's settings file after a backup; turning it off removes them.
