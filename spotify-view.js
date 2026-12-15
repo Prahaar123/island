@@ -210,6 +210,7 @@
 
   function renderCover() {
     cover.classList.toggle('is-liked', liked === true);
+    cover.setAttribute('aria-label', liked ? 'Cover, in your Liked Songs' : 'Cover'); // not a tooltip
     if (onCover && facts) $('fact').textContent = facts; // kept while it fades out
     cover.parentElement.classList.toggle('facts', onCover && !!facts);
   }

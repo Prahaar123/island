@@ -47,6 +47,7 @@
     --cam: #30d158;
     --mic: #ff9f0a;
     --like: #ff6b78;
+    --song-2: var(--label-2); /* artist, song facts, next song's artist */
     --like-bg: #2c2c30;
   }
   body.light {
@@ -54,6 +55,7 @@
     --cam: #248a3d;
     --mic: #c93400;
     --like: #d92f45;
+    --song-2: rgba(60, 60, 67, 0.8); /* --label-2 is 3.7:1 on a tinted island; this is 5:1 */
     --like-bg: #fff;
     --ok: #28a745;
     --warn: #e07c00;
@@ -184,7 +186,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .artist {
-    font-size: 12.5px; color: var(--label-2); margin-top: 1px;
+    font-size: 12.5px; color: var(--song-2); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   /* Camera / mic in use: 6 px dots in the top strip, centered over the
@@ -297,13 +299,20 @@
   }
   .side.on { opacity: 1; transform: none; }
   .side-text { display: flex; flex-direction: column; justify-content: center; height: 100%; }
-  .side-line { overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 14px; color: var(--label-2); }
+  .side-line { overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 14px; color: var(--song-2); }
   .side-line:first-child { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--label); opacity: 0.86; }
   .side-line span { display: inline-block; white-space: pre; }
   .side-line b { font-weight: 500; color: var(--label); opacity: 0.86; }
   .side-line.long {
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-in), #000 calc(100% - 12px), transparent);
     mask-image: linear-gradient(90deg, transparent, #000 var(--fade-in), #000 calc(100% - 12px), transparent);
+  }
+
+  /* Windows' animation effects off: these fade, nothing moves */
+  @media (prefers-reduced-motion: reduce) {
+    .side, .fact, #artist, .facts #artist { transform: none; transition: opacity 140ms ease; }
+    .liked { transform: none; opacity: 0; transition: opacity 140ms ease; }
+    .is-liked .liked { opacity: 1; }
   }
 
   /* ===== Pages: Music, Shelf and Claude Code side by side; scrolling on the
@@ -624,7 +633,7 @@
         <div class="pages" id="pages">
         <section class="pg" id="pgMusic">
         <div class="row">
-          <div class="cover" id="cover">
+          <div class="cover" id="cover" role="img" aria-label="Cover">
           <div class="art" id="art">
             <svg class="note" viewBox="0 0 24 24"><path d="M9 17.5a3 3 0 1 1-2-2.83V5.6a1 1 0 0 1 .76-.97l10-2.5A1 1 0 0 1 19 3.1V15.5a3 3 0 1 1-2-2.83V7.28L9 9.28z"/></svg>
             <img id="artImg" alt="">
