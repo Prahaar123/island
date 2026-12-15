@@ -46,11 +46,15 @@
     /* Camera / mic in use (macOS colors; darker in light theme for 3:1 contrast) */
     --cam: #30d158;
     --mic: #ff9f0a;
+    --like: #ff6b78;
+    --like-bg: #2c2c30;
   }
   body.light {
     --on-fill: #fff;
     --cam: #248a3d;
     --mic: #c93400;
+    --like: #d92f45;
+    --like-bg: #fff;
     --ok: #28a745;
     --warn: #e07c00;
     --err: #e5323b;
@@ -154,7 +158,27 @@
   .art .note { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; fill: var(--label-3); transition: opacity 200ms; }
   .art.has .note { opacity: 0; }
 
-  .meta { min-width: 0; flex: 1; }
+  /* The cover is about this song: hover for its facts, double-click to like it
+     (spotify-view.js). It has no tooltip and no link: the names have those. */
+  .cover { position: relative; flex: none; width: 48px; height: 48px; }
+  .cover svg { fill: currentColor; }
+  .heart { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; opacity: 0; color: #fff; }
+  .heart svg { width: 28px; height: 28px; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.55)); }
+  .liked {
+    position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; border-radius: 50%;
+    display: grid; place-items: center; pointer-events: none;
+    background: var(--like-bg); color: var(--like); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    transform: scale(0); transition: transform 240ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  .liked svg { width: 10px; height: 10px; }
+  .is-liked .liked { transform: none; }
+
+  .meta { position: relative; min-width: 0; flex: 1; }
+  /* Song facts stand in for the artist line while the cover is hovered */
+  .fact { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; transform: translateY(4px); pointer-events: none; }
+  #artist, .fact { transition: opacity 160ms ease, transform 200ms ease; }
+  .facts #artist { opacity: 0; transform: translateY(-4px); }
+  .facts .fact { opacity: 1; transform: none; }
   .title {
     font-size: 14px; font-weight: 600; letter-spacing: -0.1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -600,13 +624,18 @@
         <div class="pages" id="pages">
         <section class="pg" id="pgMusic">
         <div class="row">
+          <div class="cover" id="cover">
           <div class="art" id="art">
             <svg class="note" viewBox="0 0 24 24"><path d="M9 17.5a3 3 0 1 1-2-2.83V5.6a1 1 0 0 1 .76-.97l10-2.5A1 1 0 0 1 19 3.1V15.5a3 3 0 1 1-2-2.83V7.28L9 9.28z"/></svg>
             <img id="artImg" alt="">
           </div>
+          <div class="heart" id="heart"><svg viewBox="0 0 24 24"><path d="M12 21C5 15.5 2 12 2 8a5.2 5.2 0 0 1 10-2 5.2 5.2 0 0 1 10 2c0 4-3 7.5-10 13Z"/></svg></div>
+          <div class="liked"><svg viewBox="0 0 24 24"><path d="M12 21C5 15.5 2 12 2 8a5.2 5.2 0 0 1 10-2 5.2 5.2 0 0 1 10 2c0 4-3 7.5-10 13Z"/></svg></div>
+          </div>
           <div class="meta">
             <div class="title" id="title">Nothing playing</div>
             <div class="artist" id="artist">Play something in Spotify or your browser</div>
+            <div class="artist fact" id="fact" aria-hidden="true"></div>
           </div>
           <div class="eq"><i></i><i></i><i></i><i></i></div>
         </div>
@@ -1109,7 +1138,7 @@
   function slideSong(apply) {
     const dir = lastSkip && Date.now() - lastSkip.at < 4000 ? lastSkip.dir : 1;
     lastSkip = null;
-    const els = [$('art'), $('title').parentElement];
+    const els = [$('cover'), $('title').parentElement];
     if (songAnim) { // another change mid-slide: jump to the new song
       songAnim.anims.forEach((a) => a.cancel());
       songAnim = null;

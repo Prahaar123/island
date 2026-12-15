@@ -1,4 +1,5 @@
-// The next song beside the Next button, and scrolling there through the queue. Spotify
+// The next song beside the Next button, scrolling there through the queue, and the cover:
+// double-click to like the song, hover for its facts. Spotify
 // only: main (media/spotify-extras.js) sends the songs; without them nothing here shows
 // and the Music page works as it does for any other player.
 // Loaded after island.html's own script, whose globals it uses ($, body, page, pager,
@@ -6,6 +7,7 @@
 (() => {
   const DWELL_MS = 120;      // the mouse on Next before the text shows
   const LAST_MS = 5000;      // the text shows by itself this close to the end of a song
+  const FACTS_MS = 300;      // the mouse on the cover before the facts show
   const JUMP_MS = 1500;      // clicks wait for a jump (two commands to Spotify) this long
   const next = $('next'), side = $('side'), line = $('sideName');
 
@@ -130,6 +132,9 @@
     list = [];
     describe();
     render();
+    liked = null; // until this song's own arrive
+    facts = '';
+    renderCover();
   };
 
   // With every progress update: `left` ms to the end, null when unknown.
@@ -164,7 +169,42 @@
     }
     describe();
     render();
+    liked = typeof p.liked === 'boolean' ? p.liked : null;
+    facts = typeof p.facts === 'string' ? p.facts : '';
+    renderCover();
   }
+
+  // ===== The cover =====
+  const cover = $('cover');
+  let liked = null;          // null: unknown, or not something that can be liked
+  let facts = '';
+  let onCover = false, coverTimer = 0;
+
+  function renderCover() {
+    cover.classList.toggle('is-liked', liked === true);
+    if (onCover && facts) $('fact').textContent = facts; // kept while it fades out
+    cover.parentElement.classList.toggle('facts', onCover && !!facts);
+  }
+
+  cover.addEventListener('pointerenter', () => {
+    clearTimeout(coverTimer); // a mouse passing over it on its way doesn't flash them
+    coverTimer = setTimeout(() => { onCover = true; renderCover(); }, FACTS_MS);
+  });
+  cover.addEventListener('pointerleave', () => { clearTimeout(coverTimer); onCover = false; renderCover(); });
+
+  cover.addEventListener('dblclick', () => {
+    if (liked === null) return;
+    liked = !liked; // shown at once; main puts it back when Spotify refuses
+    renderCover();
+    window.island.spotifyLike(song, liked);
+    if (!liked) return;
+    const still = [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }];
+    $('heart').animate(reduceMotion.matches ? still : [
+      { opacity: 0, transform: 'scale(0.3)' }, { opacity: 1, transform: 'scale(1.25)', offset: 0.28 },
+      { opacity: 1, transform: 'scale(1)', offset: 0.55 }, { opacity: 0, transform: 'scale(1.1)' },
+    ], { duration: 850, easing: 'ease-out' });
+  });
+
   nextSong.onSpotify = onSpotify;
   window.island.onSpotify(onSpotify);
 })();
