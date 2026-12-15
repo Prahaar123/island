@@ -111,6 +111,14 @@ test('a tool that hangs is ended after the time limit', async () => {
   assert.notStrictEqual((await runTool(path.join(os.tmpdir(), 'no-such-tool.exe'), [], 300)).code, 0);
 });
 
+test('a tool that leaves a child holding its output open is not waited for', async () => {
+  const t = Date.now();
+  const leave = "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)'], { stdio: 'inherit', detached: true }).unref(); setInterval(() => {}, 1000)";
+  const r = await runTool(process.execPath, ['-e', leave], 400);
+  assert.notStrictEqual(r.code, 0);
+  assert.ok(Date.now() - t < 2500, `${Date.now() - t} ms`);
+});
+
 test('facts as text', () => {
   const t = (plays, year = '') => factsText({ plays, year });
   assert.strictEqual(t(47400331, '2022'), '47.4M plays · 2022');

@@ -24,6 +24,7 @@ class SpotifyExtras extends EventEmitter {
     this.active = false;   // open, with a song of Spotify's
     this.key = '';         // the song shown
     this.title = '';
+    this.by = '';
     this.song = 0;         // goes up with every song
     this.rev = 0;          // goes up with every different queue
     this.uri = null;
@@ -42,10 +43,11 @@ class SpotifyExtras extends EventEmitter {
     this.likeSeq = 0;
   }
 
-  // What the page gets: names and numbers, no links.
+  // What the page gets: names and numbers, no links. The title and artist say which song
+  // it is for, since the page hears of songs and of this separately.
   get payload() {
     return {
-      song: this.song, rev: this.rev,
+      song: this.song, rev: this.rev, title: this.title, artist: this.by,
       next: this.list.map((t) => ({ name: t.name, artist: this.artist(t.artist) })),
       liked: this.liked, facts: this.facts,
     };
@@ -62,6 +64,7 @@ class SpotifyExtras extends EventEmitter {
     if (key !== this.key) {
       this.key = key;
       this.title = ours ? media.title : '';
+      this.by = ours ? media.artist || '' : '';
       this.stop();
       this.song++;
       this.rev++;
@@ -100,9 +103,12 @@ class SpotifyExtras extends EventEmitter {
     this.stop();
     const seq = this.seq;
     this.reading = true;
+    const asked = this.now();
     const q = await this.cli.queue();
+    const right = !!q && normalize(q.current.name) === normalize(this.title);
+    this.emit('read', { ms: this.now() - asked, result: !q ? 'no answer' : right ? 'ok' : 'another song', late: seq !== this.seq });
     if (seq !== this.seq) return;
-    if (!q || normalize(q.current.name) !== normalize(this.title)) {
+    if (!right) {
       this.reading = false;
       if (!again) this.retryTimer = setTimeout(() => { this.retryTimer = null; this.read(full, true); }, this.retryMs);
       else if (this.list.length) { this.setList([]); this.changed(); }

@@ -145,7 +145,7 @@ The song name and, for Spotify, the artist's name are link spans (plain until ho
 Spotify's desktop app ships `spotify_cli.exe`, which answers for the running, logged-in Spotify. It is undocumented. `media/spotify-cli.js` runs it and turns every failure into `null` or `false`; `media/spotify-extras.js` decides when.
 
 - **When:** on open and on a song change while open: `queue list` (~0.3 s), then `library contains` and, once per song, `lookup` for the play count and release date. The queue again when the mouse reaches Next and it is older than 2 s. Nothing while closed or with another player.
-- **Right song:** Windows (media state) and the tool disagree for a moment around a song change. An answer counts only when its current song has the title on show; otherwise one more try after 600 ms. Every payload carries a song number and a queue number, and what arrives or is asked for late is dropped.
+- **Right song:** Windows (media state) and the tool disagree for a moment around a song change. An answer counts only when its current song has the title on show; otherwise one more try after 600 ms. Every payload carries a song number and a queue number, and what arrives or is asked for late is dropped. It also names its song: the page hears of songs and of this separately, so it uses a payload only for the song on show.
 - **Jump:** `queue move <n> 0`, then `next`; the skipped songs stay next in line. With a queue older than 2 s the song is looked up again by its `uid` first.
 - **Page:** `spotify-view.js`. The text beside Next shows 120 ms after the mouse itself moved onto Next, leaves on a click or a song change, and returns when the mouse has left and come back, or on a scroll. In the last 5 seconds it shows by itself, unless one song repeats (`repeat` in the media state). The cover has no tooltip on purpose: the names have theirs.
 
@@ -290,7 +290,7 @@ Island window (`preload.js`, `window.island`):
 | main → renderer | `media-state` / `media-art` | the helper's `state` (plus `artists: [{ name, id }]` for Spotify) / `{ key, url }` |
 | main → renderer | `shelf` | `[{ id, name, dir, thumb }]` |
 | renderer → main | `media-cmd` | `toggle`, `next`, `prev` or `seek <ms>` (validated) |
-| main → renderer | `spotify` | `{ song, rev, next: [{ name, artist }], liked: boolean or null, facts }` (also in `snapshot`) |
+| main → renderer | `spotify` | `{ song, rev, title, artist, next: [{ name, artist }], liked: boolean or null, facts }` (also in `snapshot`) |
 | renderer → main | `spotify-refresh` / `spotify-jump` / `spotify-like` | none / `{ rev, n }` / `{ song, on }` |
 | renderer → main | `open-player` / `open-artist` | none / index into the media state's `artists` |
 | main → renderer | `privacy` | `{ cam: string[], mic: string[], closed }` (also in `snapshot`) |

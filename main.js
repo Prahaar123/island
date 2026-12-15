@@ -838,6 +838,14 @@ ipcMain.on('open-artist', (_e, i) => {
 });
 
 extras.on('change', (p) => send('spotify', p));
+// For island.log: only when it starts or stops working (no titles).
+let spotifyRead = '';
+extras.on('read', (r) => {
+  log('spotify read:', r.result, r.ms, 'ms', r.late ? '(late)' : '');
+  if (r.late || r.result === spotifyRead) return;
+  if (spotifyRead || r.result !== 'ok') diag.write('spotify queue:', r.result, r.ms, 'ms');
+  spotifyRead = r.result;
+});
 ipcMain.on('spotify-refresh', () => extras.refresh());
 // The page sends only numbers; the songs they stand for are in main's own copy.
 ipcMain.on('spotify-jump', async (_e, m) => {
@@ -849,10 +857,15 @@ ipcMain.on('spotify-like', async (_e, m) => {
   diag.write('spotify like', ok ? 'ok' : 'not done');
 });
 
-ipcMain.handle('snapshot', async () => ({
-  config: config(), media: media.state, art: media.art, shelf: await shelfPayload(), activity: activityPayload(),
-  privacy: privacyPayload(), spotify: extras.payload,
-}));
+ipcMain.handle('snapshot', async () => {
+  // Waited for first: with the media state taken before it, the page could get "nothing
+  // playing" after the events for a song that started meanwhile.
+  const shelfItems = await shelfPayload();
+  return {
+    config: config(), media: media.state, art: media.art, shelf: shelfItems, activity: activityPayload(),
+    privacy: privacyPayload(), spotify: extras.payload,
+  };
+});
 
 // Camera and mic in use (smtc.exe watches Windows' privacy records): the dot,
 // and with the setting on, a small notch while the island is closed.

@@ -93,7 +93,7 @@ test('a song change empties everything at once and drops late answers', async ()
   s.x.refresh(); // a read for the old song is still running
   await tick();
   s.x.update({ open: true, media: song('Bravo') });
-  assert.deepStrictEqual({ ...s.seen.at(-1), song: 0, rev: 0 }, { song: 0, rev: 0, next: [], liked: null, facts: '' });
+  assert.deepStrictEqual({ ...s.seen.at(-1), song: 0, rev: 0 }, { song: 0, rev: 0, title: 'Bravo', artist: 'Someone', next: [], liked: null, facts: '' });
   assert.notStrictEqual(s.x.payload.song, before);
   await s.answer('queue', queue('Alpha', 'Zulu'));
   assert.deepStrictEqual(s.x.payload.next, []);

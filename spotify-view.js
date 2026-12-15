@@ -130,14 +130,11 @@
     spent = over;
     hover = auto = false;
     list = [];
-    describe();
-    render();
-    liked = null; // until this song's own arrive
-    facts = '';
-    renderCover();
+    apply();
   };
 
   // With every progress update: `left` ms to the end, null when unknown.
+  let wasDisabled = next.disabled; // ads can't be skipped; the button changes after the song does
   let autoFor = -1; // the last seconds show once per song, and not again after a click
   nextSong.tick = (left) => {
     const end = left !== null && left <= LAST_MS && isPlaying() && media.repeat !== 'track'
@@ -150,12 +147,23 @@
       auto = true;
       render();
     }
-    if (next.disabled && shown) { describe(); render(); }
+    if (next.disabled !== wasDisabled) { wasDisabled = next.disabled; describe(); render(); }
   };
 
+  // Main's last word, and whether it is about the song on show. The two arrive separately
+  // and in either order: at startup an older "nothing playing" could come after both, and
+  // the songs stayed away although main had sent them.
+  let last = null;
   let song = 0;
   function onSpotify(p) {
     if (!p) return;
+    last = p;
+    apply();
+  }
+
+  const NONE = { song: -1, rev: -1, next: [], liked: null, facts: '' };
+  function apply() {
+    const p = last && !media.none && last.title === media.title && last.artist === (media.artist || '') ? last : NONE;
     const was = list[at];
     song = p.song;
     if (p.rev !== rev || !list.length) {
