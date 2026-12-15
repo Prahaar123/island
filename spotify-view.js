@@ -156,7 +156,7 @@
   let last = null;
   let song = 0;
   function onSpotify(p) {
-    if (!p) return;
+    if (!p || (last && p.rev < last.rev)) return; // an older answer that arrived late
     last = p;
     apply();
   }
@@ -233,5 +233,6 @@
   });
 
   nextSong.onSpotify = onSpotify;
-  window.island.onSpotify(onSpotify);
+  apply();
+  onSpotify(nextSong.early); // sent before this script was here
 })();

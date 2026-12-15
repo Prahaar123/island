@@ -1062,7 +1062,9 @@
 
   // The next song beside Next: spotify-view.js fills these in. `armed`: scrolling on Next
   // is for the songs (next-scroll.js). `click` returns true when it took the click.
-  const nextSong = { armed: false, step() {}, click: () => false, songChanged() {}, tick() {}, disarm() {}, onSpotify() {} };
+  const nextSong = { armed: false, step() {}, click: () => false, songChanged() {}, tick() {}, disarm() {}, early: null, onSpotify(p) { this.early = p; } };
+  // Main can answer before that script has loaded: kept in `early` until then.
+  window.island.onSpotify((p) => nextSong.onSpotify(p));
 
   let media = { none: true };
   let mediaAt = Date.now();
