@@ -188,6 +188,25 @@
   let facts = '';
   let onCover = false, coverTimer = 0;
 
+  // The corner heart on whole device pixels, with the same space on both sides of it: at
+  // 125 % the circle was 22.5 pixels wide and the heart sat half a pixel to the left.
+  function layoutLiked() {
+    const dpr = window.devicePixelRatio || 1, mark = $('liked'), icon = mark.firstElementChild;
+    const px = (v) => v / dpr + 'px';
+    const d = Math.round(18 * dpr);
+    const h = d - 2 * Math.round((d - 11 * dpr) / 2); // the circle and the heart both even, or both odd
+    // The cover is at (22, 16) of the 380 wide page; the circle hangs 5 px over its corner.
+    // (innerWidth is rounded; at 125 % the page can be a fraction of a px wide.)
+    const x = document.documentElement.getBoundingClientRect().width / 2 - 190 + 22, y = 16;
+    mark.style.width = mark.style.height = px(d);
+    mark.style.left = Math.round((x + 35) * dpr) / dpr - x + 'px';
+    mark.style.top = Math.round((y + 35) * dpr) / dpr - y + 'px';
+    icon.style.width = icon.style.height = px(h);
+    icon.style.left = icon.style.top = px((d - h) / 2);
+  }
+  addEventListener('resize', layoutLiked);
+  layoutLiked();
+
   function renderCover() {
     cover.classList.toggle('is-liked', liked === true);
     if (onCover && facts) $('fact').textContent = facts; // kept while it fades out
