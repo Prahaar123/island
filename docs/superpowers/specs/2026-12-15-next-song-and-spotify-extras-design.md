@@ -1,6 +1,6 @@
 # Next song, queue scroll, like and song facts: design
 
-2026-12-15. Features and look chosen by Yatin from two demos. Calls marked *(my call)* are Claude's and open to correction. Not built yet.
+2026-12-15. Features and look chosen by Yatin from two demos. Approved by Yatin the same day, facts on the cover included. Calls marked *(my call)* are Claude's and open to correction.
 
 Demos: next song beside Next https://claude.ai/artifact/Xac9BfVGTV2PsKAPtfTSa5, the seven ideas https://claude.ai/artifact/TvxbvVQBnzH5GHYhVGdVay (numbers below are the demo's).
 
@@ -41,7 +41,7 @@ Checked on 2026-12-15 (Store Spotify 1.313.2972, tool 1.3.13.2972), read-only co
 ### A. Next song beside Next
 
 - Two lines of plain text in the free strip right of Next (272 to 362 px of the 380 px page): name 12 px medium, artist 11 px. No box. Lighter than the playing song's name, so it reads as the button's label.
-- Only the first artist, as the island shows today. Text only, no artwork: covers would take a third of the strip (26 of 50 titles in a real queue fit with a cover, 42 without) and island would have to download them.
+- Only the first artist, as the island shows today. The tool joins them with commas, and a comma can be part of a name ("Tyler, The Creator"): the longest beginning that the shipped artist list knows counts, else the part before the first comma. Text only, no artwork: covers would take a third of the strip (26 of 50 titles in a real queue fit with a cover, 42 without) and island would have to download them.
 - A name too long for the strip fades at the edge, waits a second, scrolls to its end and returns. With reduced motion it only fades.
 - Appears 120 ms after the mouse moves onto Next.
 - **Goes away at once on a click or any song change, and stays away** until the mouse leaves Next and comes back. Yatin found it annoying when it stayed.
@@ -63,8 +63,22 @@ Today every scroll on the island goes to the pages, on Next too: a flick on Next
 2. A swipe that starts on an armed Next belongs to the songs, unless it is clearly sideways: at least twice as much sideways as up or down, over at least three events. Until that is decided (8 px, or three events) nothing moves; then the owner gets the events held back.
 3. Every other swipe belongs to the pages, as today, even if the mouse ends up over Next.
 4. The owner changes only after 200 ms without events, or when a new swipe kicks in off Next while the songs' momentum still runs.
-5. Songs move on finger travel only: one song per 60 px, at most one per 130 ms, none from momentum. One mouse wheel click is one song.
+5. Songs move on finger travel only, none from momentum. How far depends on the device, see below.
 6. No Spotify queue (another player, no tool): Next is never armed and scrolling works as today.
+
+#### Any scroll device
+
+Yatin: people use a touchpad, a mouse or anything else. Windows reports them differently, so each event is sorted first:
+
+| Device | What arrives | On Next | Off Next |
+|---|---|---|---|
+| Precision touchpad | `wheelDelta` equals the pixel delta, a zero event when the fingers lift, then momentum | one song per 60 px, at most one per 130 ms, none from momentum | as today |
+| Mouse wheel with clicks | multiples of 120 that differ from the pixel delta, or line/page units | one click, one song; no waiting between clicks | one click, one page, as today |
+| Smooth or free-spinning wheel, older touchpads, pointing sticks | small steps that differ from the pixel delta | one song per 120 units, at most one per 130 ms | as today |
+| Tilt wheel, Shift + wheel | sideways | the page turns | the page turns |
+| Pinch on a touchpad (arrives as Ctrl + wheel) | `ctrlKey` | nothing | as today |
+
+A wheel click has no momentum, so it never waits for an owner: each click goes where the mouse is. Windows' own settings for lines per click and scroll direction keep working, because only the direction and the 120 units count.
 
 This was tried in a throwaway simulation running the real `paging.js`, with swipes shaped like the recorded ones (large steps, one zero event, a second of momentum). 16 cases behave as described, and in 5,000 random flicks on Next (any strength, up to 60% sideways, shaky, momentum swapping axes) the pages moved 0 times and every flick moved exactly one song. These were made-up swipes: Yatin's own recording is gone, so it needs his touchpad before release.
 
@@ -119,15 +133,13 @@ Small commits to `main`, each working by itself:
 
 These change something in Spotify or need Yatin's hands, so they were not done:
 
-- `queue move` and `next` on a playlist song, with shuffle on and off: the jump lands, the rest of the queue stays.
-- `library add` puts a song in Liked Songs, and `library remove` takes it out.
-- The scroll on his touchpad and a mouse wheel, also right after a page swipe.
+- **Done 2026-12-15** on Yatin's Store Spotify, with his OK: `queue move 2 0` then `next` played the third song and left the two skipped ones next in line (about 0.6 s); `library add` and `library remove` liked and unliked a song (about 0.26 s each).
+- The jump with shuffle on.
+- The scroll on a real touchpad and a real mouse wheel, also right after a page swipe.
 - The song and artist tooltips and links with the facts on the cover.
 - Spotify minimized, in the tray, and playing on another device.
 - A free Spotify account, and the classic Spotify: the tool's place and that it answers.
 - The tool started from the Store build of island.
-
-If the jump can't keep the queue, feature 1 ships as look only: scrolling shows later songs and a click plays the next one.
 
 ## Not now
 
