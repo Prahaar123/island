@@ -37,12 +37,13 @@ test('the tool is looked for beside the Spotify that plays, never on PATH', () =
 test('queue: the current song and the next ones', async () => {
   const { cli, ran } = fake(json({
     currently_playing: { uri: URI, uid: 'a', name: 'Summer High', artist: 'AP Dhillon', provider: 'context' },
-    next_tracks: [{ uri: 'spotify:track:6SPLYHHBN0dKGaoD2Jcccs', uid: 'b', name: 'Hills', artist: 'AP Dhillon, Shinda Kahlon', provider: 'context' }, { uid: 'c' }, null],
+    // entries without a name are skipped, but still count as places in Spotify's queue
+    next_tracks: [{ uid: 'z', uri: 'spotify:track:6SPLYHHBN0dKGaoD2Jcccs', name: '' }, { uri: 'spotify:track:6SPLYHHBN0dKGaoD2Jcccs', uid: 'b', name: 'Hills', artist: 'AP Dhillon, Shinda Kahlon', provider: 'context' }, { uid: 'c' }, null],
     revision: '1',
   }));
   assert.deepStrictEqual(await cli.queue(), {
     current: { uri: URI, name: 'Summer High' },
-    next: [{ uri: 'spotify:track:6SPLYHHBN0dKGaoD2Jcccs', uid: 'b', name: 'Hills', artist: 'AP Dhillon, Shinda Kahlon' }],
+    next: [{ uri: 'spotify:track:6SPLYHHBN0dKGaoD2Jcccs', uid: 'b', name: 'Hills', artist: 'AP Dhillon, Shinda Kahlon', place: 1 }],
   });
   assert.deepStrictEqual(ran, [['queue', 'list', '--format', 'json']]);
 });

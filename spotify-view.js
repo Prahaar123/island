@@ -8,7 +8,8 @@
   const DWELL_MS = 120;      // the mouse on Next before the text shows
   const LAST_MS = 5000;      // the text shows by itself this close to the end of a song
   const FACTS_MS = 300;      // the mouse on the cover before the facts show
-  const JUMP_MS = 1500;      // clicks wait for a jump (two commands to Spotify) this long
+  const FRESH_MS = 8000;     // this close to the end the queue is read once more, for the text above
+  const AFTER_JUMP_MS = 1000; // a jump worked: the new song is reported within this
   const next = $('next'), side = $('side'), line = $('sideName');
 
   let list = [], rev = 0;
@@ -18,7 +19,9 @@
   let spent = false;         // clicked, or the song changed: stay away until the mouse comes back
   let auto = false;          // the last seconds of the song
   let shown = false;
-  let timer = 0, jumpAt = 0, roll = [];
+  let waiting = false;       // the songs are on their way from main
+  let jumping = 0;           // a jump is running: its number, else 0
+  let jumps = 0, timer = 0, roll = [];
 
   const nth = (n) => n + (n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
   const usable = () => list.length > 0 && !next.disabled;
@@ -67,7 +70,8 @@
     if (s) next.removeAttribute('title');
     else next.title = 'Next';
     next.setAttribute('aria-label', s ? `Next: ${s.name}${s.artist ? ' by ' + s.artist : ''}` : 'Next');
-    nextSong.armed = over && usable();
+    // Also while the songs are still coming: a scroll right after a song change is for them.
+    nextSong.armed = over && !next.disabled && (list.length > 0 || waiting);
   }
 
   function leave() {
@@ -97,8 +101,7 @@
   nextSong.disarm = () => { if (over || shown) { auto = false; leave(); } };
 
   nextSong.step = (dir) => {
-    if (!usable()) return;
-    window.island.spotifyRefresh(); // a fresh queue (main limits it) makes the jump that may follow quicker
+    if (!usable()) { spent = false; hover = true; return; } // shows when the songs arrive
     if (!shown) { spent = false; hover = true; render(); return; } // scrolling asks for it, also after a click
     hover = true;
     const to = Math.max(0, Math.min(list.length - 1, at + dir));
@@ -112,22 +115,30 @@
 
   // Next was clicked. True: handled here (a jump to the song shown).
   nextSong.click = () => {
-    const now = performance.now();
-    if (now < jumpAt) return true;
+    if (jumping) return true; // one at a time, or Spotify would skip twice
     const n = shown ? at : 0;
     clearTimeout(timer);
     spent = over;
     hover = auto = false;
     render();
     if (!n) return false;
-    jumpAt = now + JUMP_MS;
-    window.island.spotifyJump(rev, n);
+    const mine = jumping = ++jumps;
+    const done = () => { if (jumping === mine) jumping = 0; };
+    window.island.spotifyJump(rev, n).catch(() => false).then((ok) => {
+      if (ok) { setTimeout(done, AFTER_JUMP_MS); return; }
+      if (jumping !== mine) return; // the song changed meanwhile
+      done();
+      if (!over) return;
+      spent = false; // nothing happened in Spotify: the text comes back
+      hover = true;
+      render();
+    });
     return true;
   };
 
   nextSong.songChanged = () => {
     clearTimeout(timer);
-    jumpAt = 0;
+    jumping = 0;
     spent = over;
     hover = auto = false;
     list = [];
@@ -137,11 +148,17 @@
   // With every progress update: `left` ms to the end, null when unknown.
   let wasDisabled = next.disabled; // ads can't be skipped; the button changes after the song does
   let autoFor = -1; // the last seconds show once per song, and not again after a click
+  let freshFor = -1;
   nextSong.tick = (left) => {
+    if (left !== null && left <= FRESH_MS && freshFor !== song && usable() && isPlaying() && body.classList.contains('open')) {
+      freshFor = song;
+      window.island.spotifyRefresh(); // queued or shuffled since it was read?
+    }
     const end = left !== null && left <= LAST_MS && isPlaying() && media.repeat !== 'track'
       && page === 0 && body.classList.contains('open') && usable();
     if (!end) {
       if (left === null || left > LAST_MS) autoFor = -1;
+      if (left === null || left > FRESH_MS) freshFor = -1;
       if (auto) { auto = false; render(); }
     } else if (!auto && autoFor !== song) {
       autoFor = song;
@@ -162,11 +179,13 @@
     apply();
   }
 
-  const NONE = { song: -1, rev: -1, next: [], liked: null, facts: '' };
+  const NONE = { song: -1, rev: -1, next: [], waiting: false, liked: null, facts: '' };
   function apply() {
-    const p = last && !media.none && last.title === media.title && last.artist === (media.artist || '') ? last : NONE;
+    const p = last && !media.none && last.title === media.title && last.artist === (media.artist || '')
+      && last.album === (media.album || '') ? last : NONE;
     const was = list[at];
     song = p.song;
+    waiting = !!p.waiting;
     if (p.rev !== rev || !list.length) {
       rev = p.rev;
       list = Array.isArray(p.next) ? p.next : [];

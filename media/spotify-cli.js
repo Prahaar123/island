@@ -69,8 +69,8 @@ class SpotifyCli {
     const now = v && v.currently_playing;
     if (!now || !text(now.uri) || !text(now.name)) return null;
     const next = (Array.isArray(v.next_tracks) ? v.next_tracks : [])
-      .filter((t) => t && text(t.uri) && text(t.name))
-      .map((t) => ({ uri: t.uri, uid: text(t.uid), name: t.name, artist: text(t.artist) }));
+      .map((t, place) => t && { uri: t.uri, uid: text(t.uid), name: t.name, artist: text(t.artist), place }) // place: for move()
+      .filter((t) => t && text(t.uri) && text(t.name));
     return { current: { uri: now.uri, name: now.name }, next };
   }
 

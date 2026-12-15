@@ -7,8 +7,8 @@ const { SpotifyExtras } = require('../media/spotify-extras');
 
 const uri = (c) => 'spotify:track:' + c.repeat(22);
 const APP = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify';
-const song = (title, app = APP) => ({ app, title, artist: 'Someone', status: 'playing' });
-const list = (...names) => names.map((n) => ({ uri: uri(n[0]), uid: 'id-' + n, name: n, artist: n + ' Artist, Guest' }));
+const song = (title, app = APP, album = 'Album') => ({ app, title, artist: 'Someone', album, status: 'playing' });
+const list = (...names) => names.map((n, i) => ({ uri: uri(n[0]), uid: 'id-' + n, name: n, artist: n + ' Artist, Guest', place: i }));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 // Each call waits in `calls` until the test answers it.
@@ -93,7 +93,7 @@ test('a song change empties everything at once and drops late answers', async ()
   s.x.refresh(); // a read for the old song is still running
   await tick();
   s.x.update({ open: true, media: song('Bravo') });
-  assert.deepStrictEqual({ ...s.seen.at(-1), song: 0, rev: 0 }, { song: 0, rev: 0, title: 'Bravo', artist: 'Someone', next: [], liked: null, facts: '' });
+  assert.deepStrictEqual({ ...s.seen.at(-1), song: 0, rev: 0 }, { song: 0, rev: 0, title: 'Bravo', artist: 'Someone', album: 'Album', next: [], waiting: true, liked: null, facts: '' });
   assert.notStrictEqual(s.x.payload.song, before);
   await s.answer('queue', queue('Alpha', 'Zulu'));
   assert.deepStrictEqual(s.x.payload.next, []);
@@ -201,11 +201,13 @@ test('jump: moves the song shown to the front, then skips to it', async () => {
   const done = s.x.jump(s.x.payload.rev, 2);
   await tick();
   assert.strictEqual(await s.x.jump(s.x.payload.rev, 1), false, 'one jump at a time');
+  await s.answer('queue', queue('Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'));
   assert.deepStrictEqual(await s.answer('move', true), [2, 0]);
   await s.answer('next', true);
   assert.strictEqual(await done, true);
   const first = s.x.jump(s.x.payload.rev, 0);
   await tick();
+  await s.answer('queue', queue('Alpha', 'Bravo', 'Charlie'));
   assert.strictEqual(s.names(), 'next', 'the next song needs no move');
   await s.answer('next', true);
   assert.strictEqual(await first, true);
@@ -219,9 +221,8 @@ test('jump: an old list or a place that does not exist does nothing', async () =
   assert.strictEqual(s.names(), '');
 });
 
-test('jump: after 2 s the song is looked for again, where it is now', async () => {
+test('jump: the song is looked for again, where it is now', async () => {
   const s = await ready();
-  s.clock.t += 2500;
   const done = s.x.jump(s.x.payload.rev, 2); // Delta
   await tick();
   await s.answer('queue', queue('Alpha', 'Xray', 'Bravo', 'Charlie', 'Delta'));
@@ -229,7 +230,6 @@ test('jump: after 2 s the song is looked for again, where it is now', async () =
   await s.answer('next', true);
   assert.strictEqual(await done, true);
   // gone from the queue: nothing plays, and the page gets the queue as it is
-  s.clock.t += 2500;
   const gone = s.x.jump(s.x.payload.rev, 1);
   await tick();
   await s.answer('queue', queue('Alpha', 'Xray', 'Yankee'));
@@ -242,11 +242,13 @@ test('jump: a failed move skips nothing; a song that ends meanwhile is not skipp
   const s = await ready();
   const failed = s.x.jump(s.x.payload.rev, 2);
   await tick();
+  await s.answer('queue', queue('Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'));
   await s.answer('move', false);
   assert.strictEqual(await failed, false);
   assert.strictEqual(s.names(), '');
   const late = s.x.jump(s.x.payload.rev, 2);
   await tick();
+  await s.answer('queue', queue('Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'));
   s.x.update({ open: true, media: song('Delta') }); // moved to the front, then the song ended by itself
   await s.answer('move', true);
   await late;
@@ -323,4 +325,96 @@ test('without the tool nothing runs', async () => {
   await tick(40);
   s.x.refresh();
   assert.strictEqual(s.names(), '');
+});
+
+// ===== From the code review (2026-12-15) =====
+
+test('jump: places are those of the queue in Spotify, not of the list the page saw', async () => {
+  const s = await ready();
+  const done = s.x.jump(s.x.payload.rev, 2);
+  await tick();
+  const q = queue('Alpha', 'Bravo', 'Charlie', 'Delta');
+  q.next.forEach((t, i) => { t.place = i + 1; }); // an entry without a name sits before them
+  await s.answer('queue', q);
+  assert.deepStrictEqual(await s.answer('move', true), [3, 0]);
+  await s.answer('next', true);
+  assert.strictEqual(await done, true);
+});
+
+test('waiting: true from the song change until the queue is known, also over the retry', async () => {
+  const s = setup();
+  assert.strictEqual(s.x.payload.waiting, false);
+  s.x.update({ open: true, media: song('Alpha') });
+  assert.strictEqual(s.seen.at(-1).waiting, true);
+  await tick();
+  await s.answer('queue', null);
+  assert.strictEqual(s.x.payload.waiting, true, 'one more try to come');
+  await tick(40);
+  await s.answer('queue', queue('Alpha', 'Bravo'));
+  assert.strictEqual(s.seen.at(-1).waiting, false);
+  s.x.update({ open: true, media: song('Bravo') });
+  await tick();
+  await s.answer('queue', null);
+  await tick(40);
+  await s.answer('queue', null);
+  assert.strictEqual(s.seen.at(-1).waiting, false, 'given up: scrolling works as with any player');
+  s.x.update({ open: true, media: song('Charlie') });
+  s.x.update({ open: false, media: song('Charlie') });
+  assert.strictEqual(s.x.payload.waiting, false);
+  s.cli.available = false;
+  s.x.update({ open: true, media: song('Delta') });
+  assert.strictEqual(s.x.payload.waiting, false, 'no tool, nothing to wait for');
+});
+
+test('after both tries failed, reaching Next brings the like and the facts too', async () => {
+  const s = setup();
+  s.x.update({ open: true, media: song('Alpha') });
+  await tick();
+  await s.answer('queue', null);
+  await tick(40);
+  await s.answer('queue', null);
+  s.x.refresh();
+  await tick();
+  await s.answer('queue', queue('Alpha', 'Bravo'));
+  await s.answer('liked', true);
+  await s.answer('facts', { plays: 2, year: '' });
+  assert.strictEqual(s.x.payload.liked, true);
+  assert.strictEqual(s.x.payload.facts, '2 plays');
+});
+
+test('the same title and artist from another album is another song', async () => {
+  const s = await ready();
+  const before = s.x.payload.song;
+  s.x.update({ open: true, media: song('Alpha', APP, 'Alpha (Live)') });
+  assert.notStrictEqual(s.x.payload.song, before);
+  assert.strictEqual(s.x.payload.liked, null);
+  assert.strictEqual(await s.x.like(before, true), false);
+});
+
+test('a like check that fails keeps what is known', async () => {
+  const s = await ready();
+  const done = s.x.like(s.x.payload.song, true);
+  await tick();
+  await s.answer('setLiked', true);
+  await done;
+  s.x.update({ open: false, media: song('Alpha') });
+  s.x.update({ open: true, media: song('Alpha') });
+  await tick();
+  await s.answer('queue', queue('Alpha', 'Bravo'));
+  await s.answer('liked', null);
+  assert.strictEqual(s.x.payload.liked, true);
+});
+
+test('a like made while the queue is read again is not undone by the check after it', async () => {
+  const s = await ready();
+  s.x.update({ open: false, media: song('Alpha') });
+  s.x.update({ open: true, media: song('Alpha') });
+  await tick();
+  const done = s.x.like(s.x.payload.song, true);
+  await tick();
+  await s.answer('queue', queue('Alpha', 'Bravo'));
+  await s.answer('setLiked', true);
+  await done;
+  if (s.names().includes('liked')) await s.answer('liked', false); // asked before the add took effect
+  assert.strictEqual(s.x.payload.liked, true);
 });

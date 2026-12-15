@@ -848,9 +848,10 @@ extras.on('read', (r) => {
 });
 ipcMain.on('spotify-refresh', () => extras.refresh());
 // The page sends only numbers; the songs they stand for are in main's own copy.
-ipcMain.on('spotify-jump', async (_e, m) => {
+ipcMain.handle('spotify-jump', async (_e, m) => {
   const ok = await extras.jump(m && m.rev, m && m.n);
   diag.write('spotify jump', (m && m.n) + 1, ok ? 'ok' : 'not done');
+  return ok;
 });
 ipcMain.on('spotify-like', async (_e, m) => {
   const ok = await extras.like(m && m.song, !!(m && m.on));

@@ -29,6 +29,7 @@
   const AFTER_LIFT_MS = 150;
   const KICK_MIN = 20;
   const KICK_RATIO = 2.5;
+  const TURN_MIN = 3;
 
   // e: a WheelEvent.
   function wheelKind(e) {
@@ -47,10 +48,11 @@
     let g = null; // the swipe in progress
 
     function songs(e, armed) {
-      if (!e.dx && !e.dy) { g.lifted = true; g.liftAt = e.t; return; }
+      if (!e.dx && !e.dy) { g.lifted = true; g.liftAt = e.t; g.back = 0; return; }
       if (g.lifted || !armed) return; // momentum, or the mouse left Next
       const smooth = e.kind === 'smooth';
       const d = smooth ? e.uy : e.dy;
+      if (d) g.dir = Math.sign(d);
       g.sum = Math.sign(g.sum) === Math.sign(d) ? g.sum + d : d;
       const need = smooth ? CLICK : g.steps ? STEP_PX : FIRST_PX;
       if (Math.abs(g.sum) < need || e.t - g.stepAt < GAP_MS) return;
@@ -79,9 +81,15 @@
       if (g && g.owner === 'songs' && g.lifted && e.t - g.liftAt >= AFTER_LIFT_MS && mag >= KICK_MIN && mag > g.lastMag * KICK_RATIO) {
         if (armed) { g.lifted = false; g.sum = 0; g.steps = 0; } else g = null;
       }
+      // Turning back into the momentum: twice in a row, since one event of it can point anywhere.
+      if (g && g.owner === 'songs' && g.lifted && armed && e.t - g.liftAt >= AFTER_LIFT_MS && mag) {
+        g.back = Math.sign(e.dy) === -g.dir && Math.abs(e.dy) >= TURN_MIN ? g.back + 1 : 0;
+        if (g.back >= 2) { g.lifted = false; g.sum = 0; g.steps = 0; }
+      }
+      if (!g && !mag && armed) return; // the fingers lift after resting: no swipe starts with it
       if (!g) {
         const owner = !armed || pagesActive(e.t) ? 'pages' : e.ctrl ? 'none' : null; // Ctrl: a pinch
-        g = { owner, held: [], x: 0, y: 0, sum: 0, steps: 0, stepAt: -Infinity, lifted: false, liftAt: 0, lastT: 0, lastMag: 0 };
+        g = { owner, held: [], x: 0, y: 0, sum: 0, steps: 0, stepAt: -Infinity, dir: 0, back: 0, lifted: false, liftAt: 0, lastT: 0, lastMag: 0 };
       }
       g.lastT = e.t;
       g.lastMag = mag;

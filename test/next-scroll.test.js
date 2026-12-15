@@ -87,6 +87,20 @@ test('touchpad: two flicks on Next, the second into the momentum of the first', 
   songsOnly(play([...swipe(10, 0, 300).filter((e) => e.t < 400), ...swipe(408, 0, 300)], ON), 2, 3);
 });
 
+test('touchpad: fingers resting before they lift do not hand the next flick to the pages', () => {
+  // slow scroll, 300 ms still, lift, and a new flick right after
+  const first = slow(10, 12, 12).slice(0, -1), lift = first.at(-1).t + 300;
+  songsOnly(play([...first, touch(lift, 0, 0), ...swipe(lift + 60, 0, 300)], ON), 2, 5);
+});
+
+test('touchpad: turning back right after a flick', () => {
+  const down = swipe(10, 0, 300).filter((e) => e.t < 380);
+  const up = Array.from({ length: 12 }, (_, i) => touch(384 + i * 16, 0, -14));
+  const r = play([...down, ...up, touch(384 + 12 * 16, 0, 0)], ON);
+  assert.strictEqual(r.page, 0);
+  assert.ok(r.net <= 0 && r.songs >= 2, `${r.songs} songs, net ${r.net}`);
+});
+
 test('touchpad: sideways on Next, and every swipe elsewhere, goes to the pages', () => {
   pageOnly(play(swipe(10, 300, 10), ON), 1);
   pageOnly(play(swipe(10, -300, 10), ON, { start: 1 }), 0);
