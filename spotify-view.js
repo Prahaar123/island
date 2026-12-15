@@ -98,6 +98,7 @@
 
   nextSong.step = (dir) => {
     if (!usable()) return;
+    window.island.spotifyRefresh(); // a fresh queue (main limits it) makes the jump that may follow quicker
     if (!shown) { spent = false; hover = true; render(); return; } // scrolling asks for it, also after a click
     hover = true;
     const to = Math.max(0, Math.min(list.length - 1, at + dir));
