@@ -74,6 +74,10 @@ const TOOL_ENDS = new Set(['PostToolUse', 'PostToolUseFailure', 'PermissionDenie
 // Claude's permission_prompt notification brings the peek after a few seconds
 // idle in the prompt; without it by then, the question peeks by itself.
 const ASK_PEEK_MS = 8000;
+// `islandctl ask` gives up after 600-610 s, with Claude's prompt still waiting.
+// Its connection closing before that means the prompt was answered.
+const ASK_LIVE_MS = 590 * 1000;
+const ANSWERED_MS = 1500;       // an answer's result stays at least this long before a connection peek
 // Notification types that mean "Claude is blocked on you". Not idle_prompt
 // (Claude finished a while ago and you haven't typed): that session is just
 // finished, and Yatin found an amber "waiting for you" on it confusing.
@@ -103,8 +107,11 @@ function alive(pid) {
 
 class Hub extends EventEmitter {
   // ctl: activity/helper Ctl (state, focus). sound(): whether to chime.
-  constructor({ ctl, log = () => {}, sound = () => true, pipe = pipeName() }) {
+  // note(text): island.log, for why a connection peek showed or not (never its name).
+  constructor({ ctl, log = () => {}, note = () => {}, sound = () => true, pipe = pipeName() }) {
     super();
+    this.note = note;
+    this.badLineNoted = false;
     this.pipe = pipe;
     this.ctl = ctl;
     this.log = log;
@@ -210,6 +217,7 @@ class Hub extends EventEmitter {
       if (!this.sources.droplet || flooded(this.dropletBurst, now, MAX_DROPLET_LINES)) return;
       const c = droplet.parseConnection(line, now);
       if (c) this.onConnection(c);
+      else if (!this.badLineNoted) { this.badLineNoted = true; this.note('connection: a line from droplet was not valid (noted once)'); }
       return;
     }
     if (!this.sources.claude || flooded(this.burst, now, MAX_LINES)) return;
@@ -250,10 +258,10 @@ class Hub extends EventEmitter {
     this.log('connection', c.kind, c.connected ? 'on' : 'off');
     // Only the latest about a device; there is one Wi-Fi connection, whatever its name.
     const device = c.kind === 'wifi' ? 'wifi' : `bt:${c.name}`;
-    this.queue = this.queue.filter((q) => q.device !== device);
-    if (this.current && this.current.p.device === device) this.hide(false);
-    const waiting = this.queue.filter((q) => q.conn && !q.shown);
-    if (waiting.length >= MAX_CONNECTIONS) this.queue = this.queue.filter((q) => q !== waiting[0]);
+    if (this.current && this.current.p.device === device) this.yieldConnection('newer news');
+    this.dropConnections((q) => q.device === device, 'dropped, newer news');
+    const waiting = this.waitingConnections();
+    if (waiting.length >= MAX_CONNECTIONS) this.dropConnections((q) => q === waiting[0], 'dropped, too many waiting');
     const key = ++this.seq;
     // session: what the page sends back on a click; no Claude session id has a colon.
     this.queue.push({
@@ -264,18 +272,80 @@ class Hub extends EventEmitter {
   }
 
   clearConnections() {
-    this.queue = this.queue.filter((q) => !q.conn);
-    this.yieldConnection();
+    this.yieldConnection('switched off');
+    this.dropConnections(() => true, 'dropped, switched off');
   }
 
-  // Claude needs you: a connection peek makes room at once.
-  yieldConnection() {
-    if (this.current && this.current.p.conn) this.hide(false);
+  waitingConnections() {
+    return this.queue.filter((q) => q.conn && !q.shown);
   }
 
-  // Claude waits for you somewhere, whether or not its peek shows right now.
+  // One line in island.log each time a connection's fate changes. Not its name.
+  noteConnection(q, what) {
+    if (q.noted === what) return;
+    q.noted = what;
+    this.note(`connection ${q.conn.kind} ${q.conn.connected ? 'on' : 'off'}: ${what}`);
+  }
+
+  holdConnections(why) {
+    for (const q of this.waitingConnections()) {
+      q.heldBy = why;
+      this.noteConnection(q, `held, ${why}`);
+    }
+  }
+
+  dropConnections(which, what) {
+    for (const q of this.waitingConnections()) {
+      if (!which(q)) continue;
+      this.noteConnection(q, what);
+      this.queue = this.queue.filter((o) => o !== q);
+    }
+  }
+
+  dropStaleConnections(now) {
+    for (const q of this.waitingConnections()) {
+      if (now - q.at > CONNECTION_STALE_MS) this.dropConnections((o) => o === q, `dropped, too old (${q.heldBy || 'waited its turn'})`);
+    }
+  }
+
+  // A connection peek makes room at once: Claude needs you, above all.
+  yieldConnection(why = 'Claude waits for you') {
+    if (!this.current || !this.current.p.conn) return;
+    this.noteConnection(this.current.p, `removed, ${why}`);
+    this.hide(false);
+  }
+
+  // Claude really waits for you: a question is open (its `islandctl ask` is still
+  // connected), or a needs-you peek has not been answered, clicked or dismissed.
+  // Not merely a session in the state "needs": that lasts until Claude's next
+  // event, which can be minutes after the answer, or never (stopped with Esc).
   get claudeWaits() {
-    return this.questions.size > 0 || [...this.sessions.values()].some((s) => s.state === 'needs');
+    return this.questions.size > 0 || this.queue.some((q) => this.waitingNeeds(q));
+  }
+
+  waitingNeeds(q) {
+    const s = q.kind === 'needs' && this.sessions.get(q.session);
+    return !!s && !s.answeredAt;
+  }
+
+  // No permission question of this session is open any more. Answered in its
+  // terminal: it is no longer waiting, though Claude's next event may take a
+  // while. Answered here: the peek keeps the result until that event, but gives
+  // way to a connection.
+  settle(sessionId, here) {
+    const s = this.sessions.get(sessionId);
+    if (!s || [...this.questions.values()].some((q) => q.session === sessionId)) return;
+    const now = Date.now();
+    s.settledAt = now;
+    if (s.state !== 'needs' || s.needsKind !== 'permission') return;
+    if (here) s.answeredAt = now;
+    else this.answered(s, now);
+  }
+
+  answered(s, now) {
+    const a = s.agents.get(s.needsAgent);
+    if (a && a.state === 'needs') a.state = 'running';
+    this.clearNeeds(s, now);
   }
 
   // ---- permission questions ----------------------------------------------------
@@ -289,7 +359,7 @@ class Hub extends EventEmitter {
       desc: str(m.desc, 200),
       // A label that doesn't say all of what "always" applies is not offered at all.
       always: typeof m.always === 'string' && m.always.length <= MAX_ALWAYS ? m.always : '',
-      at: e.t,
+      at: e.t, openedAt: Date.now(),
     };
     this.questions.set(q.id, q);
     this.yieldConnection();
@@ -299,6 +369,7 @@ class Hub extends EventEmitter {
     sock.once('close', () => {
       if (this.questions.get(q.id) !== q) return;
       this.forget(q);
+      if (Date.now() - q.openedAt < ASK_LIVE_MS) this.settle(q.session, false);
       this.emitSessions();
     });
     this.emitSessions();
@@ -332,6 +403,7 @@ class Hub extends EventEmitter {
     if (answer === 'always' && !q.always) return false;
     this.forget(q);
     try { q.sock.end(JSON.stringify({ id, answer }) + '\n'); } catch { /* closed meanwhile */ }
+    this.settle(q.session, true);
     this.log('activity: answered', answer, 'for', this.label(this.sessions.get(q.session) || { project: '?', num: 1 }));
     this.emitSessions();
     return true;
@@ -347,7 +419,18 @@ class Hub extends EventEmitter {
       q.sock.destroy();
       changed = true;
     }
+    if (changed) this.settle(session, false);
     return changed;
+  }
+
+  // The session closed or was removed from the list: its questions and its
+  // subagents' go. Without an answer from here the terminal's prompt stands.
+  dropAllQuestions(session) {
+    for (const q of this.questions.values()) {
+      if (q.session !== session) continue;
+      this.forget(q);
+      q.sock.destroy();
+    }
   }
 
   // Oldest first, without sockets.
@@ -397,6 +480,9 @@ class Hub extends EventEmitter {
         // for ('' = the main agent); the last agent that asked for permission;
         // when the last agent of a waiting session ended.
         agents: new Map(), agentsUsed: 0, mainDone: false, needsAgent: '', asker: null, waitDoneAt: 0,
+        // Its permission question was answered on the island (Claude hasn't moved
+        // on yet); when its last open question went.
+        answeredAt: 0, settledAt: 0,
       };
       this.sessions.set(s.id, s);
       this.trim(s.id); // never the new one: it starts "idle", the lowest rank but stopped
@@ -468,6 +554,7 @@ class Hub extends EventEmitter {
       case 'Notification': {
         const kind = NEEDS[e.ntype];
         if (!kind) break;
+        if (this.tooLate(s, kind, e)) break;
         // The notification has no agent id: a permission request from an agent
         // just before it means that agent is the one asking.
         const a = s.asker && e.t - s.asker.at < ASKER_MS ? s.agents.get(s.asker.id) : null;
@@ -503,6 +590,7 @@ class Hub extends EventEmitter {
         this.midTurn(s, e); // from an islandctl without agent ids
         break;
       case 'SessionEnd':
+        this.dropAllQuestions(s.id);
         s.state = 'stopped';
         s.endedAt = e.t;
         s.needsKind = null;
@@ -531,7 +619,7 @@ class Hub extends EventEmitter {
         break;
       case 'Notification': {
         const kind = NEEDS[e.ntype];
-        if (kind) this.markNeeds(s, kind, e, a);
+        if (kind && !this.tooLate(s, kind, e)) this.markNeeds(s, kind, e, a);
         break;
       }
       case 'PostToolUse':
@@ -594,8 +682,14 @@ class Hub extends EventEmitter {
     if (s.state === 'waiting' && !this.active(s).length && !s.waitDoneAt) s.waitDoneAt = t;
   }
 
+  // Claude's notification about a prompt that was answered just before it came.
+  tooLate(s, kind, e) {
+    return kind === 'permission' && e.t <= s.settledAt && ![...this.questions.values()].some((q) => q.session === s.id);
+  }
+
   markNeeds(s, kind, e, a) {
     s.state = 'needs';
+    s.answeredAt = 0;
     s.needsKind = kind;
     s.needsAt = e.t;
     s.needsAgent = a ? a.id : '';
@@ -718,10 +812,10 @@ class Hub extends EventEmitter {
   // Pick what shows next: needs-you not shown yet, then others in order,
   // then needs-you peeks that already had a turn, then connections.
   pick() {
-    const fresh = this.queue.filter((q) => !q.shown && !q.conn);
-    const claude = fresh.find((q) => q.kind === 'needs') || fresh[0] || this.queue.find((q) => q.kind === 'needs');
+    const fresh = this.queue.filter((q) => !q.shown && !q.conn && (q.kind !== 'needs' || this.waitingNeeds(q)));
+    const claude = fresh.find((q) => q.kind === 'needs') || fresh[0] || this.queue.find((q) => this.waitingNeeds(q));
     if (claude) return claude;
-    return (!this.claudeWaits && this.queue.find((q) => q.conn && !q.shown)) || null;
+    return (!this.claudeWaits && this.waitingConnections()[0]) || null;
   }
 
   async schedule() {
@@ -740,12 +834,14 @@ class Hub extends EventEmitter {
   async scheduleOnce() {
     const now = Date.now();
     // Held too long: only listed.
-    this.queue = this.queue.filter((q) => !(q.held && now - q.at > MAX_HELD_MS)
-      && !(q.conn && !q.shown && now - q.at > CONNECTION_STALE_MS));
+    this.dropStaleConnections(now);
+    this.queue = this.queue.filter((q) => !(q.held && now - q.at > MAX_HELD_MS));
     if (this.islandOpen) {
+      if (this.claudeWaits) this.dropConnections(() => true, 'dropped, island open and Claude waits for you');
       for (const q of this.queue) {
-        if (q.bannered || (q.conn && this.claudeWaits)) continue;
+        if (q.bannered) continue;
         q.bannered = true;
+        if (q.conn) this.noteConnection(q, 'shown as a banner');
         this.emit('banner', this.payload(q));
       }
       // Finished ones were seen now; needs-you comes back after the island closes.
@@ -753,14 +849,18 @@ class Hub extends EventEmitter {
       return;
     }
     if (this.current || !this.queue.length || now < this.nextAt) return;
-    if (this.locked) { this.queue.forEach((q) => { q.held = true; }); return; }
-    if (!this.pick()) return; // only connections waiting for Claude's turn to end
+    if (this.locked) { this.queue.forEach((q) => { q.held = true; }); this.holdConnections('PC locked or asleep'); return; }
+    if (!this.pick()) { this.holdConnections('Claude waits for you'); return; }
     const st = await this.ctl.state();
     this.lastPoll = Date.now();
     // dnd: Windows' quiet-hours profile (1 = Do Not Disturb, 2 = alarms only);
     // the notification state alone does not show Do Not Disturb.
     this.busy = !!st && (HOLD_QUNS.has(st.quns) || st.dnd > 0);
-    if (this.busy) { this.queue.forEach((q) => { q.held = true; }); return; }
+    if (this.busy) {
+      this.queue.forEach((q) => { q.held = true; });
+      this.holdConnections(HOLD_QUNS.has(st.quns) ? `fullscreen app or presentation (${st.quns})` : 'Do Not Disturb');
+      return;
+    }
     if (this.current || this.islandOpen || this.locked) return; // changed while waiting
     const p = this.pick();
     if (!p) return;
@@ -774,6 +874,7 @@ class Hub extends EventEmitter {
     }
     p.shown++;
     this.current = { p, elapsed: 0 };
+    if (p.conn) this.noteConnection(p, 'shown');
     const payload = this.payload(p);
     this.log('activity peek', p.kind, p.conn ? p.conn.kind : this.label(s), payload.chime ? '(chime)' : '');
     this.emit('peek', payload);
@@ -790,8 +891,14 @@ class Hub extends EventEmitter {
         if (elapsed >= FINISHED_PEEK_MS) this.hide(false);
       } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && !q.shown && !q.conn)) {
         this.hide(true); // stays queued, comes back after the others
+      } else if (!this.waitingNeeds(p) && this.waitingConnections().length
+          && now - this.sessions.get(p.session).answeredAt >= ANSWERED_MS) {
+        this.answered(this.sessions.get(p.session), now); // only the answer's result: a connection may show
+        this.emitSessions();
       }
+      if (this.current) this.holdConnections(this.claudeWaits ? 'Claude waits for you' : 'another peek shows');
     }
+    this.dropStaleConnections(now);
     if (!this.current && this.queue.length) {
       const waitingOnHold = this.busy && now - this.lastPoll < HOLD_POLL_MS;
       if (!waitingOnHold) this.schedule();
@@ -810,6 +917,7 @@ class Hub extends EventEmitter {
         s.needsAgent = '';
         s.mainDone = false;
         for (const a of s.agents.values()) this.endAgent(s, a, now);
+        this.dropAllQuestions(s.id);
         this.drop(s.id);
         changed = true;
       } else if (s.state === 'waiting' && s.waitDoneAt && !this.active(s).length && now - s.waitDoneAt > WAIT_DONE_MS) {
@@ -858,7 +966,8 @@ class Hub extends EventEmitter {
 
   setLocked(on) {
     this.locked = !!on;
-    if (on && this.current) this.hide(!this.current.p.conn);
+    if (on) this.yieldConnection('PC locked or asleep');
+    if (on && this.current) this.hide(true);
     if (!on) this.schedule();
   }
 
@@ -890,7 +999,10 @@ class Hub extends EventEmitter {
   // from the list, whatever its state; it comes back with its next event.
   dismiss(sessionId, forget) {
     this.drop(sessionId);
-    if (forget) this.sessions.delete(sessionId);
+    if (forget) {
+      this.sessions.delete(sessionId);
+      this.dropAllQuestions(sessionId);
+    }
     this.emitSessions();
   }
 

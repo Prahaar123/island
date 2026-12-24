@@ -18,7 +18,7 @@
 
 | With droplet, a separate Control Center app, installed: the name of a Wi-Fi network or Bluetooth device when it connects or disconnects, sent by droplet | To show it for a few seconds. You can turn this off in Settings | No, only in memory |
 
-Your settings, the shelf list and a small log of times (no titles, file names or Claude Code text) are stored on your PC.
+Your settings, the shelf list and a small log of times (no titles, file names, network or device names, or Claude Code text) are stored on your PC.
 
 ## What leaves your PC
 

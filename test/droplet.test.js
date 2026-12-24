@@ -208,6 +208,170 @@ test('switching one source off takes only its own peek away', async (t) => {
   assert.strictEqual(hub.queue.length, 0);
 });
 
+// ---- what counts as "Claude waits" -----------------------------------------------------
+
+// A permission prompt with its open `islandctl ask`; close() is Claude ending the hook.
+function ask(hub, id = '0123456789abcdef', extra = {}) {
+  let closed;
+  const sock = { once(_e, fn) { closed = fn; }, end() { this.ended = true; }, destroy() { this.destroyed = true; } };
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', session: 's1', cwd: 'C:\\w\\api', event: 'PermissionRequest', tool: 'Bash', act: 'npm test', ask: id, t: Date.now(), ...extra }), sock);
+  return { sock, close: () => closed() };
+}
+const shows = async ({ hub, peeks, pass }) => {
+  hub.onConnection(bt('Headphones'));
+  await pass(1000);
+  return JSON.stringify(peeks.at(-1)) === '["connected","Headphones"]';
+};
+
+test('answered in the terminal: over at once, without waiting for the tool to end', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  const q = ask(h.hub);
+  await h.pass(6000);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt' });
+  await h.pass(500);
+  assert.strictEqual(h.hub.claudeWaits, true);
+  assert.strictEqual(await shows(h), false);
+  q.close(); // allowed or refused there; no event follows for a long command, or after a refusal
+  assert.deepStrictEqual([h.hub.claudeWaits, h.hub.list()[0].state], [false, 'working']);
+  assert.strictEqual(await shows(h), true);
+});
+
+test('answered in the terminal just before Claude\'s late notification: that one does not count', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  const q = ask(h.hub);
+  const sent = Date.now() + 4000;
+  await h.pass(5000);
+  q.close();
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: sent });
+  assert.strictEqual(h.hub.claudeWaits, false);
+  await h.pass(250);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt' }); // a new prompt does
+  assert.strictEqual(h.hub.claudeWaits, true);
+});
+
+test('answered on the island: the result stays a moment, then a connection may show', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  ask(h.hub);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  await h.pass(500);
+  assert.strictEqual(h.hub.answer('0123456789abcdef', 'allow'), true);
+  assert.strictEqual(h.hub.claudeWaits, false);
+  h.hub.onConnection(bt('Headphones'));
+  await h.pass(1000);
+  assert.deepStrictEqual(h.peeks, [['permission', 'api']], 'the answer keeps its second');
+  await h.pass(1500);
+  assert.deepStrictEqual(h.peeks.slice(1), [null, ['connected', 'Headphones']]);
+});
+
+test('without news of a connection an answered peek stays as before', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  ask(h.hub);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  await h.pass(500);
+  h.hub.answer('0123456789abcdef', 'allow');
+  await h.pass(20000);
+  assert.deepStrictEqual(h.peeks, [['permission', 'api']]);
+});
+
+test('two questions of one session: waiting until the last is answered', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  const a = ask(h.hub, '00000000000000aa');
+  const b = ask(h.hub, '00000000000000bb', { agentId: 'x1', agent: 'Explore' });
+  a.close();
+  assert.strictEqual(h.hub.claudeWaits, true);
+  b.close();
+  assert.strictEqual(h.hub.claudeWaits, false);
+});
+
+test('islandctl giving up after 600 s is not an answer: the prompt still waits', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  const q = ask(h.hub);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  t.mock.timers.tick(600 * 1000);
+  q.close();
+  assert.deepStrictEqual([h.hub.claudeWaits, h.hub.list()[0].state], [true, 'needs']);
+});
+
+test('a session closed, gone or removed from the list leaves nothing waiting, its subagents\' questions included', async (t) => {
+  for (const end of [
+    (hub) => claude(hub, 'SessionEnd'),
+    (hub) => { hub.sessions.get('s1').pid = 2 ** 30; hub.sweep(); },
+    (hub) => hub.dismiss('s1', true),
+  ]) {
+    t.mock.timers.reset();
+    const h = peekHub(t);
+    claude(h.hub, 'UserPromptSubmit');
+    const q = ask(h.hub, '00000000000000cc', { agentId: 'x1', agent: 'Explore' });
+    claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+    assert.strictEqual(h.hub.claudeWaits, true);
+    end(h.hub);
+    assert.deepStrictEqual([h.hub.claudeWaits, h.hub.questions.size, q.sock.destroyed], [false, 0, true]);
+    assert.strictEqual(await shows(h), true);
+  }
+});
+
+test('a dialog without an open connection counts until its peek is clicked or dismissed', async (t) => {
+  for (const act of [(hub) => hub.jump('s1'), (hub) => hub.dismiss('s1', false)]) {
+    t.mock.timers.reset();
+    const h = peekHub(t);
+    claude(h.hub, 'UserPromptSubmit');
+    claude(h.hub, 'Notification', { ntype: 'elicitation_dialog' });
+    await h.pass(500);
+    assert.strictEqual(await shows(h), false);
+    await act(h.hub); // then stopped with Esc in the terminal: no event ever comes
+    assert.strictEqual(h.hub.list()[0].state, 'needs');
+    assert.strictEqual(await shows(h), true);
+  }
+});
+
+test('a dismissed permission peek whose question is still open keeps connections away', async (t) => {
+  const h = peekHub(t);
+  claude(h.hub, 'UserPromptSubmit');
+  ask(h.hub);
+  claude(h.hub, 'Notification', { ntype: 'permission_prompt', t: Date.now() + 1 });
+  await h.pass(500);
+  h.hub.dismiss('s1', false);
+  assert.strictEqual(await shows(h), false);
+});
+
+// ---- island.log ---------------------------------------------------------------------------
+
+test('the log says why a connection peek was held, dropped or shown, once each and never its name', async (t) => {
+  const notes = [];
+  const run = async (what, fn) => {
+    t.mock.timers.reset();
+    notes.length = 0;
+    const h = peekHub(t);
+    h.hub.note = (s) => notes.push(s);
+    await fn(h);
+    assert.ok(!/Home_5G|Headphones/.test(notes.join()), what);
+    return [...notes];
+  };
+  assert.deepStrictEqual(await run('shown', async (h) => { h.hub.onConnection(wifi('Home_5G')); await h.pass(6000); }), ['connection wifi on: shown']);
+  assert.deepStrictEqual(await run('dnd', async (h) => { h.state.dnd = 1; h.hub.onConnection(wifi('Home_5G', false)); await h.pass(12000); }),
+    ['connection wifi off: held, Do Not Disturb', 'connection wifi off: dropped, too old (Do Not Disturb)']);
+  assert.deepStrictEqual(await run('fullscreen', async (h) => { h.state.quns = 3; h.hub.onConnection(bt('Headphones')); await h.pass(3000); h.state.quns = 5; await h.pass(3000); }),
+    ['connection bt on: held, fullscreen app or presentation (3)', 'connection bt on: shown']);
+  assert.deepStrictEqual(await run('lock', async (h) => { h.hub.setLocked(true); h.hub.onConnection(bt('Headphones')); await h.pass(12000); }),
+    ['connection bt on: held, PC locked or asleep', 'connection bt on: dropped, too old (PC locked or asleep)']);
+  assert.deepStrictEqual(await run('Claude', async (h) => { ask(h.hub); h.hub.onConnection(bt('Headphones')); await h.pass(7000); }),
+    ['connection bt on: held, Claude waits for you']);
+  assert.deepStrictEqual(await run('Claude asks', async (h) => { h.hub.onConnection(bt('Headphones')); await h.pass(500); ask(h.hub); }),
+    ['connection bt on: shown', 'connection bt on: removed, Claude waits for you']);
+  assert.deepStrictEqual(await run('open', async (h) => { h.hub.setIslandOpen(true); h.hub.onConnection(wifi('Home_5G')); await h.pass(500); ask(h.hub); h.hub.onConnection(wifi('Home_5G', false)); await h.pass(500); }),
+    ['connection wifi on: shown as a banner', 'connection wifi off: dropped, island open and Claude waits for you']);
+  assert.deepStrictEqual(await run('newer', async (h) => { h.hub.onConnection(wifi('Home_5G', false)); await h.pass(500); h.hub.onConnection(wifi('Home_5G')); await h.pass(1000); }),
+    ['connection wifi off: shown', 'connection wifi off: removed, newer news', 'connection wifi on: shown']);
+  assert.deepStrictEqual(await run('bad line', async (h) => { for (let i = 0; i < 3; i++) h.hub.onLine(dropletLine({ name: '' })); }),
+    ['connection: a line from droplet was not valid (noted once)']);
+});
+
 test('names are never logged', async (t) => {
   const { hub, pass } = peekHub(t);
   const lines = [];

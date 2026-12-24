@@ -134,7 +134,7 @@ let claudeError = '';       // last connect/disconnect failure, shown in setting
 // copy of island), 'partial' or 'off'. Claude Code is "on" in island when they
 // are there at all; off, nothing of it runs or shows (people without Claude Code).
 let claudeStatus = 'off';
-const hub = new Hub({ ctl, log, sound: () => settings.values.claudeSound });
+const hub = new Hub({ ctl, log, note: (text) => diag.write(text), sound: () => settings.values.claudeSound });
 let peek = null;            // the peek showing, from hub
 let peekDisplay = null;
 
