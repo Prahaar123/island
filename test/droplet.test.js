@@ -50,6 +50,175 @@ test('installed is asked by its link', () => {
   assert.deepStrictEqual(asked, ['prahaar-droplet://', 'prahaar-droplet://']);
 });
 
+// ---- peeks ---------------------------------------------------------------------------
+
+const tick = () => new Promise((r) => { setImmediate(r); });
+// A listening hub without a pipe or timers; `now` moves by hand (hub.tick reads Date.now).
+function peekHub(t, state = { quns: 5, dnd: 0, fg: 0, fgRoot: 0 }) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const hub = new Hub({ ctl: { state: async () => state, focus: async () => true } });
+  hub.server = { close() {} };
+  hub.sources = { claude: true, droplet: true };
+  const peeks = [], banners = [];
+  hub.on('peek', (p) => peeks.push(p && [p.kind, p.label]));
+  hub.on('banner', (p) => banners.push([p.kind, p.label]));
+  const pass = async (ms) => {
+    for (let left = ms; left > 0; left -= 250) { t.mock.timers.tick(250); hub.tick(); await tick(); await tick(); }
+  };
+  return { hub, state, peeks, banners, pass };
+}
+const wifi = (name, connected = true) => ({ kind: 'wifi', name, connected });
+const bt = (name, connected = true) => ({ kind: 'bt', name, connected });
+const claude = (hub, event, extra = {}) => hub.onLine(JSON.stringify({ v: 1, src: 'claude', session: 's1', cwd: 'C:\\w\\api', event, t: Date.now(), ...extra }));
+
+test('a connection peeks for 5 s, silently, and can be clicked away', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  let last;
+  hub.on('peek', (p) => { if (p) last = p; });
+  hub.onConnection(wifi('Home_5G'));
+  await pass(4750);
+  assert.deepStrictEqual(peeks, [['connected', 'Home_5G']]);
+  assert.deepStrictEqual([last.icon, last.chime, hub.openPage], ['wifi', false, 0], 'the island opens on Music from it');
+  await pass(500);
+  assert.deepStrictEqual(peeks, [['connected', 'Home_5G'], null]);
+  await pass(1000);
+  hub.onConnection(bt('Headphones', false));
+  await pass(500);
+  assert.deepStrictEqual(peeks[2], ['disconnected', 'Headphones']);
+  await hub.jump(last.session);
+  assert.strictEqual(peeks[3], null);
+  await pass(1000);
+  assert.strictEqual(peeks.length, 4);
+});
+
+test('only the latest about a device; Wi-Fi is one device', async (t) => {
+  const { hub, state, peeks, pass } = peekHub(t, { quns: 3, dnd: 0, fg: 0, fgRoot: 0 });
+  hub.onConnection(wifi('Home_5G', false));
+  hub.onConnection(bt('Headphones'));
+  hub.onConnection(bt('Mouse'));
+  hub.onConnection(wifi('Library_WiFi'));
+  hub.onConnection(bt('Headphones', false));
+  state.quns = 5;
+  await pass(20000);
+  // 5 s each: by the third's turn it is more than 10 s old
+  assert.deepStrictEqual(peeks.filter(Boolean), [['connected', 'Mouse'], ['connected', 'Library_WiFi']]);
+});
+
+test('at most three wait', async (t) => {
+  const { hub } = peekHub(t, { quns: 3, dnd: 0, fg: 0, fgRoot: 0 });
+  for (const n of ['A', 'B', 'C', 'D', 'E']) hub.onConnection(bt(n));
+  assert.deepStrictEqual(hub.queue.map((q) => q.conn.name), ['C', 'D', 'E']);
+});
+
+test('fullscreen, Do Not Disturb and lock hold it; after 10 s it is dropped', async (t) => {
+  for (const [hold, release] of [
+    [(h, s) => { s.quns = 3; }, (h, s) => { s.quns = 5; }],
+    [(h, s) => { s.dnd = 1; }, (h, s) => { s.dnd = 0; }],
+    [(h) => h.setLocked(true), (h) => h.setLocked(false)],
+  ]) {
+    t.mock.timers.reset();
+    const { hub, state, peeks, pass } = peekHub(t);
+    hold(hub, state);
+    hub.onConnection(wifi('Home_5G'));
+    await pass(5000);
+    assert.deepStrictEqual(peeks, []);
+    release(hub, state);
+    await pass(3000);
+    assert.deepStrictEqual(peeks, [['connected', 'Home_5G']], 'soon enough: shown');
+    await pass(5000);
+    hold(hub, state);
+    hub.onConnection(wifi('Home_5G', false));
+    await pass(11000);
+    release(hub, state);
+    await pass(5000);
+    assert.strictEqual(peeks.filter(Boolean).length, 1, 'too late: dropped');
+    assert.strictEqual(hub.queue.length, 0);
+  }
+});
+
+test('Claude needing you removes it at once, and nothing about connections shows until it is settled', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  claude(hub, 'UserPromptSubmit');
+  hub.onConnection(wifi('Home_5G'));
+  await pass(500);
+  claude(hub, 'Notification', { ntype: 'permission_prompt' });
+  assert.deepStrictEqual(peeks, [['connected', 'Home_5G'], null], 'gone in the same moment');
+  await pass(1000);
+  assert.deepStrictEqual(peeks[2], ['permission', 'api']);
+  hub.onConnection(bt('Headphones'));
+  await pass(9000);
+  assert.strictEqual(peeks.length, 3, 'a needs-you peek does not give way to it');
+  claude(hub, 'PostToolUse', { tool: 'Bash' });
+  await pass(750);
+  assert.deepStrictEqual(peeks.slice(3), [null, ['connected', 'Headphones']]);
+});
+
+test('a question that has not peeked yet counts too', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  const sock = { once() {}, end() {}, destroy() {} };
+  hub.onConnection(wifi('Home_5G'));
+  await pass(500);
+  hub.onLine(JSON.stringify({ v: 1, src: 'claude', session: 's1', cwd: 'C:\\w\\api', event: 'PermissionRequest', tool: 'Bash', act: 'ls', ask: '0123456789abcdef', t: Date.now() }), sock);
+  assert.deepStrictEqual(peeks, [['connected', 'Home_5G'], null]);
+  hub.onConnection(bt('Headphones'));
+  await pass(5000);
+  assert.strictEqual(peeks.length, 2);
+  hub.answer('0123456789abcdef', 'deny');
+  await pass(1000);
+  assert.deepStrictEqual(peeks[2], ['connected', 'Headphones']);
+});
+
+test('Claude\'s finished peek goes first', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  claude(hub, 'UserPromptSubmit');
+  await pass(12000);
+  hub.nextAt = Date.now() + 500;
+  hub.onConnection(wifi('Home_5G'));
+  claude(hub, 'Stop');
+  await pass(3000);
+  assert.deepStrictEqual(peeks, [['finished', 'api']]);
+  await pass(4000);
+  assert.deepStrictEqual(peeks.slice(1), [null, ['connected', 'Home_5G']]);
+});
+
+test('island open: a banner, but not while Claude waits; nothing is left for later', async (t) => {
+  const { hub, peeks, banners, pass } = peekHub(t);
+  hub.setIslandOpen(true);
+  hub.onConnection(wifi('Home_5G'));
+  await pass(500);
+  assert.deepStrictEqual(banners, [['connected', 'Home_5G']]);
+  claude(hub, 'Notification', { ntype: 'permission_prompt' });
+  await pass(500);
+  hub.onConnection(bt('Headphones'));
+  await pass(500);
+  assert.deepStrictEqual(banners.map((b) => b[0]), ['connected', 'permission']);
+  assert.ok(!hub.queue.some((q) => q.conn));
+  assert.deepStrictEqual(peeks, []);
+});
+
+test('switching one source off takes only its own peek away', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  hub.start = () => {}; // already listening
+  hub.onConnection(wifi('Home_5G'));
+  await pass(500);
+  hub.setSources({ claude: false, droplet: true });
+  assert.strictEqual(peeks.length, 1);
+  hub.setSources({ claude: true, droplet: false });
+  assert.deepStrictEqual(peeks, [['connected', 'Home_5G'], null]);
+  assert.strictEqual(hub.queue.length, 0);
+});
+
+test('names are never logged', async (t) => {
+  const { hub, pass } = peekHub(t);
+  const lines = [];
+  hub.log = (...a) => lines.push(a.join(' '));
+  hub.onConnection(wifi('Home_5G'));
+  hub.onConnection(bt('Headphones'));
+  await pass(8000);
+  assert.ok(lines.length >= 3);
+  assert.ok(!/Home_5G|Headphones/.test(lines.join()), lines.join());
+});
+
 // ---- the pipe's two users ----------------------------------------------------------
 
 let n = 0;

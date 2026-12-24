@@ -439,6 +439,10 @@
   .ic-dim circle { fill: none; stroke: var(--label-3); stroke-width: 1.6; }
   .ic-spin circle { fill: none; stroke: var(--label-3); stroke-width: 1.8; }
   .ic-spin path { stroke: var(--label); }
+  /* Wi-Fi and Bluetooth (droplet): plain symbols, faint when disconnected */
+  .ic-link path { stroke: var(--label); stroke-width: 1.6; }
+  .ic-link circle { fill: var(--label); }
+  .off .ic-link { opacity: 0.45; }
   .open .ic-spin { animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 

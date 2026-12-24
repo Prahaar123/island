@@ -4,7 +4,8 @@
 // Loaded after island.html's own script, whose globals it uses ($, body,
 // page, pager, renderDots, activityBadge, kick, stopCapture, stopTimer).
 // With Claude Code off in settings (island's hooks not in Claude Code's
-// settings) the page and its dot are gone and nothing here shows.
+// settings) the page and its dot are gone and only droplet's Wi-Fi and Bluetooth
+// peeks show here.
 (() => {
   const ICONS = {
     ok: '<svg class="ic ic-ok" viewBox="0 0 16 16"><circle class="f" cx="8" cy="8" r="7"/><path d="M4.9 8.3 7 10.4l4.1-4.6"/></svg>',
@@ -12,6 +13,8 @@
     err: '<svg class="ic ic-err" viewBox="0 0 16 16"><circle class="f" cx="8" cy="8" r="7"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6"/></svg>',
     spin: '<svg class="ic ic-spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 5.6 5.6"/></svg>',
     dim: '<svg class="ic ic-dim" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg>',
+    wifi: '<svg class="ic ic-link" viewBox="0 0 16 16"><path d="M1.5 6.4a9.4 9.4 0 0 1 13 0M4 9.1a5.8 5.8 0 0 1 8 0"/><circle cx="8" cy="12.2" r="1.5"/></svg>',
+    bt: '<svg class="ic ic-link" viewBox="0 0 16 16"><path d="M4.4 4.9 11.6 11 8 14.2V1.8L11.6 5 4.4 11.1"/></svg>',
   };
   const GO = '<svg class="go" viewBox="0 0 12 12"><path d="M4.5 2.5h5v5M9.5 2.5 3 9"/></svg>';
   const X = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2 2 8"/></svg>';
@@ -124,9 +127,17 @@
       case 'finished': return { icon: ICONS.ok, status: 'finished', detail: dur(p.durationMs) + agents };
       case 'failed': return { icon: ICONS.err, status: 'ended on an error', detail: dur(p.durationMs) + agents };
       case 'question': return { icon: ICONS.warn, status: 'has a question', detail: '' };
+      case 'connected': case 'disconnected': return {
+        icon: p.icon === 'bt' ? ICONS.bt : ICONS.wifi, status: p.kind === 'connected' ? 'Connected' : 'Disconnected', detail: '',
+      };
       default: return { icon: ICONS.warn, status: p.tool ? `needs you · ${toolName(p.tool)}` : 'needs you', detail: '' };
     }
   }
+
+  // From droplet: Wi-Fi or a Bluetooth device. Its name is anyone's text, so what
+  // is hidden in it is marked, as in a question.
+  const isConnection = (p) => p.kind === 'connected' || p.kind === 'disconnected';
+  const peekLabel = (p) => (isConnection(p) ? plain(p.label) : p.label);
 
   // ---- chimes ------------------------------------------------------------------
   // Two short soft tones made here: rising for finished, a double tap for
@@ -196,7 +207,8 @@
       if (!showingResult) {
         const parts = peekParts(p);
         $('pillIcon').innerHTML = parts.icon;
-        $('pillLabel').textContent = p.label;
+        $('pillLabel').textContent = peekLabel(p);
+        $('pill').classList.toggle('off', p.kind === 'disconnected');
         $('pillStatus').textContent = parts.status;
         $('pillDetail').textContent = parts.detail;
         fitPill();
@@ -316,14 +328,18 @@
   // ---- banner (island open) -----------------------------------------------------------
 
   let bannerTimer = 0;
+  let connectionBanner = false; // the banner is about Wi-Fi or Bluetooth
   window.island.onBanner((p) => {
     const parts = peekParts(p);
-    const el = $('banner');
-    el.innerHTML = `${parts.icon}<b>${esc(p.label)}</b><span>${esc(parts.status)}${parts.detail ? ' ' + esc(parts.detail) : ''}</span>`;
-    el.classList.add('on');
+    const banner = $('banner');
+    banner.innerHTML = parts.icon;
+    banner.append(el('b', '', peekLabel(p)), el('span', '', parts.status + (parts.detail ? ' ' + parts.detail : '')));
+    banner.classList.toggle('off', p.kind === 'disconnected');
+    banner.classList.add('on');
+    connectionBanner = isConnection(p);
     if (p.chime) chime(p.kind);
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => el.classList.remove('on'), 4000);
+    bannerTimer = setTimeout(() => banner.classList.remove('on'), 4000);
   });
 
   // ---- Activity page ------------------------------------------------------------------
@@ -631,6 +647,8 @@
   window.island.onActivity((a) => {
     activity = a && Array.isArray(a.sessions) ? a : { connected: 'off', sessions: [] };
     if (!Array.isArray(activity.questions)) activity.questions = [];
+    // It must not lie over a question that has just unfolded on the page.
+    if (connectionBanner && activity.questions.length) $('banner').classList.remove('on');
     renderActivity();
     if (peekData) { renderPeek(); kick(); } // a question answered in the terminal, or a new one
   });

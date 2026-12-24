@@ -19,6 +19,9 @@
 // - Several at once: one after another, needs-you first. A needs-you peek
 //   that stays up gives way to newer ones after 5s and comes back after.
 // - While the island is open: a one-line banner instead.
+// - Wi-Fi and Bluetooth (droplet): 5s, silent, after everything else, never
+//   while Claude needs you, and gone at once when it does. Held for more than
+//   10s: dropped.
 // The pipe only carries data to show; nothing in a message is ever run.
 //
 // The pipe has two users, each switched on by itself (setSources): Claude Code,
@@ -36,6 +39,8 @@ const MIN_TURN_MS = 10000;
 const YIELD_MS = 5000;          // a needs-you peek gives way to waiting peeks after this
 const GAP_MS = 350;             // between two peeks, so one retracts before the next drops
 const MAX_HELD_MS = 30 * 60 * 1000;
+const CONNECTION_STALE_MS = 10 * 1000; // a connection peek that couldn't show by then is old news
+const MAX_CONNECTIONS = 3;      // of them waiting at once
 const KEEP_STOPPED_MS = 60 * 60 * 1000;
 const MAX_SESSIONS = 12;
 const MAX_AGENTS = 20;          // per session
@@ -133,6 +138,7 @@ class Hub extends EventEmitter {
     this.sources = { claude: !!claude, droplet: !!connections };
     if (!claude && !connections) { this.stop(); return; }
     if (was.claude && !claude) this.clearClaude();
+    if (was.droplet && !connections) this.clearConnections();
     this.start();
   }
 
@@ -175,12 +181,13 @@ class Hub extends EventEmitter {
     if (this.server) this.server.close();
     this.server = null;
     this.clearClaude();
+    this.clearConnections();
   }
 
   // Claude Code off: its sessions, questions, usage and peeks go.
   clearClaude() {
-    this.queue = [];
-    if (this.current) this.hide(false);
+    this.queue = this.queue.filter((q) => q.conn);
+    if (this.current && !this.current.p.conn) this.hide(false);
     for (const q of this.questions.values()) { clearTimeout(q.peekTimer); q.sock.destroy(); } // Claude keeps asking in the terminal
     this.questions.clear();
     this.usage = null;
@@ -241,6 +248,34 @@ class Hub extends EventEmitter {
   // Wi-Fi or a Bluetooth device connected or disconnected. Never log the name.
   onConnection(c) {
     this.log('connection', c.kind, c.connected ? 'on' : 'off');
+    // Only the latest about a device; there is one Wi-Fi connection, whatever its name.
+    const device = c.kind === 'wifi' ? 'wifi' : `bt:${c.name}`;
+    this.queue = this.queue.filter((q) => q.device !== device);
+    if (this.current && this.current.p.device === device) this.hide(false);
+    const waiting = this.queue.filter((q) => q.conn && !q.shown);
+    if (waiting.length >= MAX_CONNECTIONS) this.queue = this.queue.filter((q) => q !== waiting[0]);
+    const key = ++this.seq;
+    // session: what the page sends back on a click; no Claude session id has a colon.
+    this.queue.push({
+      key, session: `conn:${key}`, kind: 'connection', conn: c, device,
+      at: Date.now(), shown: 0, held: false, bannered: false, chimed: false,
+    });
+    this.schedule();
+  }
+
+  clearConnections() {
+    this.queue = this.queue.filter((q) => !q.conn);
+    this.yieldConnection();
+  }
+
+  // Claude needs you: a connection peek makes room at once.
+  yieldConnection() {
+    if (this.current && this.current.p.conn) this.hide(false);
+  }
+
+  // Claude waits for you somewhere, whether or not its peek shows right now.
+  get claudeWaits() {
+    return this.questions.size > 0 || [...this.sessions.values()].some((s) => s.state === 'needs');
   }
 
   // ---- permission questions ----------------------------------------------------
@@ -257,6 +292,7 @@ class Hub extends EventEmitter {
       at: e.t,
     };
     this.questions.set(q.id, q);
+    this.yieldConnection();
     q.peekTimer = setTimeout(() => this.askPeek(q.id), ASK_PEEK_MS);
     if (q.peekTimer.unref) q.peekTimer.unref();
     // Answered in the terminal (Claude stops the hook) or given up: the question goes.
@@ -569,6 +605,7 @@ class Hub extends EventEmitter {
     }
     const asked = a ? a.askTool : s.askTool;
     s.tool = kind === 'permission' ? (asked || toolIn(e.message)) : '';
+    this.yieldConnection();
     this.add(s, 'needs');
   }
 
@@ -657,6 +694,12 @@ class Hub extends EventEmitter {
   // Chimes once per peek, and never for one that was held back (fullscreen,
   // quiet time, locked): that news is old by the time it shows.
   payload(p) {
+    if (p.conn) {
+      return {
+        key: p.key, session: p.session, kind: p.conn.connected ? 'connected' : 'disconnected',
+        icon: p.conn.kind, label: p.conn.name, tool: '', durationMs: 0, agents: 0, chime: false,
+      };
+    }
     const s = this.sessions.get(p.session);
     const chime = !p.held && !p.chimed;
     p.chimed = true;
@@ -673,10 +716,12 @@ class Hub extends EventEmitter {
   }
 
   // Pick what shows next: needs-you not shown yet, then others in order,
-  // then needs-you peeks that already had a turn.
+  // then needs-you peeks that already had a turn, then connections.
   pick() {
-    const fresh = this.queue.filter((q) => !q.shown);
-    return fresh.find((q) => q.kind === 'needs') || fresh[0] || this.queue.find((q) => q.kind === 'needs') || null;
+    const fresh = this.queue.filter((q) => !q.shown && !q.conn);
+    const claude = fresh.find((q) => q.kind === 'needs') || fresh[0] || this.queue.find((q) => q.kind === 'needs');
+    if (claude) return claude;
+    return (!this.claudeWaits && this.queue.find((q) => q.conn && !q.shown)) || null;
   }
 
   async schedule() {
@@ -695,10 +740,11 @@ class Hub extends EventEmitter {
   async scheduleOnce() {
     const now = Date.now();
     // Held too long: only listed.
-    this.queue = this.queue.filter((q) => !(q.held && now - q.at > MAX_HELD_MS));
+    this.queue = this.queue.filter((q) => !(q.held && now - q.at > MAX_HELD_MS)
+      && !(q.conn && !q.shown && now - q.at > CONNECTION_STALE_MS));
     if (this.islandOpen) {
       for (const q of this.queue) {
-        if (q.bannered) continue;
+        if (q.bannered || (q.conn && this.claudeWaits)) continue;
         q.bannered = true;
         this.emit('banner', this.payload(q));
       }
@@ -708,6 +754,7 @@ class Hub extends EventEmitter {
     }
     if (this.current || !this.queue.length || now < this.nextAt) return;
     if (this.locked) { this.queue.forEach((q) => { q.held = true; }); return; }
+    if (!this.pick()) return; // only connections waiting for Claude's turn to end
     const st = await this.ctl.state();
     this.lastPoll = Date.now();
     // dnd: Windows' quiet-hours profile (1 = Do Not Disturb, 2 = alarms only);
@@ -718,9 +765,9 @@ class Hub extends EventEmitter {
     const p = this.pick();
     if (!p) return;
     const s = this.sessions.get(p.session);
-    if (!s) { this.queue = this.queue.filter((q) => q !== p); return; }
+    if (!s && !p.conn) { this.queue = this.queue.filter((q) => q !== p); return; }
     // Shown later than it happened: its terminal may be in front by now.
-    if (p.kind !== 'needs' && p.held && st && s.hwnd && (st.fgRoot === s.hwnd || st.fg === s.hwnd)) {
+    if (p.kind !== 'needs' && !p.conn && p.held && st && s.hwnd && (st.fgRoot === s.hwnd || st.fg === s.hwnd)) {
       this.queue = this.queue.filter((q) => q !== p);
       this.again = true;
       return;
@@ -728,7 +775,7 @@ class Hub extends EventEmitter {
     p.shown++;
     this.current = { p, elapsed: 0 };
     const payload = this.payload(p);
-    this.log('activity peek', p.kind, this.label(s), payload.chime ? '(chime)' : '');
+    this.log('activity peek', p.kind, p.conn ? p.conn.kind : this.label(s), payload.chime ? '(chime)' : '');
     this.emit('peek', payload);
   }
 
@@ -741,7 +788,7 @@ class Hub extends EventEmitter {
       const { p, elapsed } = this.current;
       if (p.kind !== 'needs') {
         if (elapsed >= FINISHED_PEEK_MS) this.hide(false);
-      } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && !q.shown)) {
+      } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && !q.shown && !q.conn)) {
         this.hide(true); // stays queued, comes back after the others
       }
     }
@@ -811,18 +858,19 @@ class Hub extends EventEmitter {
 
   setLocked(on) {
     this.locked = !!on;
-    if (on && this.current) this.hide(true);
+    if (on && this.current) this.hide(!this.current.p.conn);
     if (!on) this.schedule();
   }
 
-  get peeking() {
-    return !!this.current;
+  // The page the island opens on: the peek's (Claude Code), else Music.
+  get openPage() {
+    return this.current && !this.current.p.conn ? 2 : 0;
   }
 
   // Bring the session's terminal to the front and clear its peek.
   async jump(sessionId) {
     const s = this.sessions.get(sessionId);
-    if (!s) return false;
+    if (!s) { this.drop(sessionId); return false; } // a connection peek: a click only closes it
     this.drop(s.id);
     const ok = await this.ctl.focus(s.hwnd);
     this.log('activity jump', this.label(s), ok ? 'ok' : 'failed');

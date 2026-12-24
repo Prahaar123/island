@@ -545,7 +545,7 @@ function tick() {
     } else if (Date.now() - hotSince >= settings.values.openDelay) {
       hotSince = 0;
       log('open: cursor', p, 'display', d.bounds, 'scale', d.scaleFactor);
-      openIsland(d, hub.peeking ? 2 : 0);
+      openIsland(d, hub.openPage);
     }
     return;
   }
