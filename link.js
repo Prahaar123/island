@@ -32,11 +32,17 @@ function fromArgs(argv) {
   return link ? { ok: true, at: link.at } : { ok: false };
 }
 
-// The top left corner for a window of w x h asked for at `at`: moved as little
-// as needed to be whole inside the work area (its top left wins if it is too big).
-function place(work, at, w, h) {
-  const along = (want, start, room, size) => Math.max(start, Math.min(want, start + room - size));
-  return { x: along(at.x, work.x, work.width, w), y: along(at.y, work.y, work.height, h) };
+// The bounds of a window of w x h opened at `at`, by the rule droplet has too, so
+// the tabs stay put when one app's settings take the other's place: the top edge
+// stays where it was asked, and a page too tall for the room below it, down to
+// `margin` above the work area's end, gets a shorter window and scrolls. It moves
+// up only when less than MIN_ROOM would be left, and sideways to fit the screen.
+const MIN_ROOM = 240;
+function place(work, at, w, h, margin = 0) {
+  const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
+  const bottom = work.y + work.height - margin;
+  const y = clamp(at.y, work.y, bottom - Math.min(h, MIN_ROOM));
+  return { x: clamp(at.x, work.x, work.x + work.width - w), y, width: w, height: Math.min(h, bottom - y) };
 }
 
 module.exports = { parse, fromArgs, place };

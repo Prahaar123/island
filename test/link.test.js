@@ -49,13 +49,33 @@ test('a link that broke out of its quotes is still a link, so main ignores the s
   assert.ok(!/process\.argv\.(includes|indexOf)/.test(main), 'switches are read from ARGS');
 });
 
-test('the window stays whole on the screen, moved as little as needed', () => {
+// The same cases give the same bounds in droplet (its test/link.test.js): the two must agree.
+test('the top edge stays where it was asked; too tall for the room below, the window gets shorter', () => {
+  const work = { x: 0, y: 0, width: 1920, height: 1040 };
+  const at = (x, y, h = 640, area = work) => {
+    const b = link.place(area, { x, y }, 360, h, 12);
+    return [b.x, b.y, b.width, b.height];
+  };
+  assert.deepStrictEqual(at(100, 200), [100, 200, 360, 640]);
+  assert.deepStrictEqual(at(100, 388), [100, 388, 360, 640], 'just fits');
+  assert.deepStrictEqual(at(100, 389), [100, 389, 360, 639], 'one short');
+  assert.deepStrictEqual(at(100, 500), [100, 500, 360, 528], 'shorter, not higher');
+  assert.deepStrictEqual(at(99999, 99999), [1560, 788, 360, 240], 'off the screen: the least it can be');
+  assert.deepStrictEqual(at(100, 1000, 200), [100, 828, 360, 200], 'a short window whole');
+  assert.deepStrictEqual(at(-99999, -5), [0, 0, 360, 640]);
+  assert.deepStrictEqual(at(-1000, 50, 640, { x: -1920, y: 40, width: 1920, height: 1000 }), [-1000, 50, 360, 640], 'a screen on the left');
+});
+
+test('a page that grows while open keeps its top edge and never passes the bottom', () => {
   const work = { x: 0, y: 0, width: 1536, height: 816 };
-  assert.deepStrictEqual(link.place(work, { x: 100, y: 200 }, 360, 500), { x: 100, y: 200 });
-  assert.deepStrictEqual(link.place(work, { x: 1500, y: 700 }, 360, 500), { x: 1176, y: 316 });
-  assert.deepStrictEqual(link.place(work, { x: -50, y: -50 }, 360, 500), { x: 0, y: 0 });
-  assert.deepStrictEqual(link.place({ x: -1920, y: 40, width: 1920, height: 1040 }, { x: -99999, y: 0 }, 360, 500), { x: -1920, y: 40 });
-  assert.deepStrictEqual(link.place(work, { x: 5, y: 5 }, 360, 900), { x: 5, y: 0 }); // too tall: from the top
+  let last = 0;
+  for (const h of [200, 300, 500, 560, 700, 878, 1200]) {
+    const b = link.place(work, { x: 900, y: 250 }, 360, h, 12);
+    assert.strictEqual(b.y, 250, `${h}`);
+    assert.ok(b.height >= last && b.y + b.height <= 804, `${h}`);
+    last = b.height;
+  }
+  assert.strictEqual(last, 554);
 });
 
 test('both packages register the link, and the file ships', () => {

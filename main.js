@@ -745,13 +745,13 @@ function createSettingsWindow() {
 // Like Windows' own tray flyouts (Quick Settings, notifications): in the
 // corner of the work area on the tray's side, 12 px from the screen edge and
 // the taskbar. Taller than the work area: the page scrolls. Opened by a link
-// with a position: there instead, for as long as it stays open.
+// with a position: there instead, for as long as it stays open, also when the
+// page gets taller (link.js place).
 function placeSettings() {
   if (!tray || !settingsWin || settingsWin.isDestroyed()) return;
   if (settingsAt) {
     const area = screen.getDisplayNearestPoint(settingsAt).workArea;
-    const height = Math.round(Math.min(settingsH, area.height - SETTINGS_MARGIN * 2));
-    setSettingsBounds({ ...link.place(area, settingsAt, SETTINGS_W, height), width: SETTINGS_W, height });
+    setSettingsBounds(link.place(area, settingsAt, SETTINGS_W, settingsH, SETTINGS_MARGIN));
     return;
   }
   const icon = tray.getBounds();
