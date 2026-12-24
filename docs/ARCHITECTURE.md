@@ -10,6 +10,7 @@ island is an Electron app with one always-on-top, transparent, click-through win
 - [Pages and swiping](#pages-and-swiping)
 - [File shelf](#file-shelf)
 - [Claude Code sessions](#claude-code-sessions)
+- [droplet (Control Center)](#droplet-control-center)
 - [Updates](#updates)
 - [Settings file](#settings-file)
 - [Tray icon](#tray-icon)
@@ -193,7 +194,7 @@ A shelf with more files than fit scrolls sideways, and a long session list scrol
 
 ## Claude Code sessions
 
-The feature is on while island's hooks are in Claude Code's settings (`activity/claude-hooks.js`, which follows `CLAUDE_CONFIG_DIR`). When it is off, the hub and its pipe do not run, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> is not registered, and the Claude Code page is not shown. The state is read again at startup, on each open of the island or the flyout, and after the switch changes.
+The feature is on while island's hooks are in Claude Code's settings (`activity/claude-hooks.js`, which follows `CLAUDE_CONFIG_DIR`). When it is off, the hub drops Claude Code's lines and forgets its sessions, and the pipe runs only if [droplet](#droplet-control-center) needs it; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> is not registered, and the Claude Code page is not shown. The state is read again at startup, on each open of the island or the flyout, and after the switch changes.
 
 ```mermaid
 flowchart LR
@@ -226,6 +227,16 @@ flowchart LR
    - **Hub.** Questions are kept by id with their connection, oldest first, at most 20. One goes when it is answered, when its connection closes, or when Claude moves on in that session or agent (`UserPromptSubmit`, `Stop`, `StopFailure`, `SessionEnd`; a tool's own `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` only for a question about that tool). A cut question accepts only `deny`; `always` needs a label. An `ask` line that doesn't become a question (flood, bad session id, too many waiting) gets its connection closed, so the hook gives up at once. If Claude's `permission_prompt` notification hasn't come 8 s after a question, the session needs you anyway (that notification normally brings the peek, a few seconds into the prompt).
    - **Renderer.** A permission peek with a waiting question grows to 360×118 DIP (`ASK_W`/`ASK_H`, the main tick's hit rect too): who asks (session › agent), "n of N", *Terminal ↗*, the request in a monospace chip (line breaks as `⏎`, hidden characters as `�`) and Deny / Always allow / Allow. Allow only when the chip shows it whole (the text's fractional width with 4 px spare); otherwise Deny / Review, which opens the island on the Claude Code page with the request in full. An answer shows its result in the pill for a second (also after Claude has moved on and main ended the peek), or "Already answered" when the terminal was first, then the next question. On the page, a row with a question reads *needs you* and unfolds it under itself (one at a time, the oldest unless picked), kept in view until the wheel moves the list.
    - **Usage.** Claude Code gives `rate_limits` only to its status line, so connecting wraps it: `"<islandctl>" status --tee | (` newline, the user's command, newline `)`, or `"<islandctl>" status` when there was none (Claude Code runs status lines with bash on Windows). `status` reads stdin, copies it to stdout and closes stdout (so the user's command gets end of input at once), then sends `{"event":"Usage","five":{"p","r"},"week":{"p","r"}}` with a 300 ms pipe timeout. Disconnecting unwraps it to the exact original. The hub keeps the latest values and drops a window once its reset time passes. The page shows them at the bottom (`5-hour ▬ 42%   Week ▬ 18%`) or in the header (`5h`/`Wk`), setting `claudeUsagePos`; orange from 80 %, and at 100 % red text with the reset time. The title "Claude Code" never wraps or shrinks; only the summary next to it shortens.
+
+## droplet (Control Center)
+
+[droplet](https://github.com/Prahaar123/droplet) is a separate app. Neither installs, configures or controls the other: they open each other's settings, and droplet reports connections. The agreement is `docs/ISLAND-LINK.md` in droplet's repository; `activity/droplet.js` holds what island knows of it. Without droplet, the *Control Center* tab is all there is of it.
+
+- **Installed?** `app.getApplicationNameForProtocol('prahaar-droplet://')`, asked at start and on each open of the island or the flyout (`refreshPipe`), never stored. It notices an install or removal without a restart, and the pipe opens or closes to match.
+- **Pipe.** The hub's `setSources({ claude, droplet })` opens the pipe while either is wanted: Claude Code on, or droplet installed with `connectionPeeks` on. Each source's lines count only while it is on, and switching one off clears only its own peeks. A line is `{"v":1,"src":"droplet","event":"Connection","kind":"wifi"|"bt","name","connected","t"}`; one wrong field drops it.
+- **Peeks.** Icon, name, *Connected* or *Disconnected*, for 5 s, silent; a click closes it. They wait for fullscreen, Do Not Disturb and the lock like the others, but at most 10 s, then they are dropped. Only the latest per device is kept (Wi-Fi counts as one device), at most three wait. They come after every Claude Code peek. While a session needs you or a question is open they wait, and one that is showing goes at once; a needs-you peek never gives way to them. While the island is open: the banner, unless Claude waits. The hot zone opens the island on Music during one.
+- **Tab.** Main decides what the *Control Center* tab does (`openDropletTab`). Running (`islandctl running droplet`: that exe name in this Windows session): it opens `prahaar-droplet://settings?x=&y=` at the flyout's position and hides the flyout 150 ms later, so droplet can take the focus. Installed but off: a switch opens the same link, which starts droplet; the flyout closes when droplet takes the focus, or 2.5 s after its process is up, and the switch goes back to off if it hasn't started within 10 s. Not installed: a description and *Install* (droplet's download page in the browser). This page keeps the height of the Island tab, because the flyout is anchored at its bottom edge and a shorter one would move the tabs.
+- **Link to island** (`link.js`). `yatin-island://settings`, optionally `?x=<n>&y=<n>` in DIP, shows the flyout with its top left corner there, moved as little as needed to fit the nearest work area, until it hides; after that the tray's corner counts again. Registered by `scripts/installer.nsh` and `store/extensions.xml`. Any website can open it, so everything else is ignored, and a command line with a link is read for nothing but the link (`ARGS` in `main.js`). It works whichever build Windows starts for it, so it comes before the `sameProgram` check.
 
 ## Updates
 
@@ -265,6 +276,7 @@ The same code is also packaged for the Microsoft Store (`bun run dist:store`), w
 | `privacyDot` | `true` | bool | The camera/mic dot |
 | `privacyClosed` | `false` | bool | Also show it in a small notch while the island is closed |
 | `claudeUsagePos` | `'bottom'` | `'bottom'`, `'header'` | Where Claude plan usage shows on the Claude Code page |
+| `connectionPeeks` | `true` | bool | Wi-Fi and Bluetooth peeks from droplet; without droplet installed it does nothing and is not shown |
 | `trayPromotedGuids` | `[]` | string[] | Internal: tray icons already moved to the taskbar once |
 
 *Start with Windows* is not stored here; it is the login item of the running executable (`app.setLoginItemSettings`). The Claude Code switch is not stored either; it reflects Claude Code's own settings. Changing a look setting keeps the island open on the primary display as a live preview until the flyout closes.
@@ -284,7 +296,7 @@ Island window (`preload.js`, `window.island`):
 | renderer → main (invoke) | `snapshot` | returns `{ config, media, art, shelf, activity }` |
 | main → renderer | `island-state` | `'open'` or `'closed'` |
 | main → renderer | `open-page` | page for the next open (0 Music, 2 Claude Code) |
-| main → renderer | `peek` / `banner` | `{ key, session, kind, label, tool, durationMs, chime }` or `null` |
+| main → renderer | `peek` / `banner` | `{ key, session, kind, label, tool, durationMs, chime }` or `null`; from droplet `kind` is `connected` or `disconnected`, with `icon` (`wifi` or `bt`) and `session` = `conn:<n>` |
 | main → renderer | `activity` | `{ connected, sessions: [{ id, label, state, needsKind, tool, turnStart, durationMs, endedAt, lastEventAt, agentsUsed, agents: [{ id, label, type, state, tool, askTool, startedAt, endedAt, lastEventAt }], canJump }], questions: [{ id, session, label, agentId, agent, tool, act, cut, desc, always, at }], usage: { five: { p, r }, week: { p, r } } or null, usagePos }`; `connected` is `'off'` when the feature is off |
 | main → renderer | `config` | `{ glass, dark, transparency, songColor }` |
 | main → renderer | `capture` | `{ sourceId, display, window }` (bounds in DIP) |
@@ -305,7 +317,7 @@ Island window (`preload.js`, `window.island`):
 | renderer → main | `activity-review` | none: opens the island on the Claude Code page while a peek shows |
 | renderer → main | `debug` | string, logged with `ISLAND_DEBUG=1` |
 
-Settings flyout (`settings-preload.js`, `window.settings`): `settings-get` (invoke), `settings-set` (partial settings), `settings-action` (`quit`, `hide`, `pin`, `start-with-windows-on`/`-off`, `tray-shown-on`/`-off`, `shelf-clear`, `claude-on`/`-off`, `startup-apps` (Store build), `update-check`, `update-install`) and `settings-size` (the page's natural height). The main process sends `settings`, `settings-shown` and `settings-hiding`; the page fades its content out before the window hides.
+Settings flyout (`settings-preload.js`, `window.settings`): `settings-get` (invoke), `settings-set` (partial settings), `settings-action` (`quit`, `hide`, `pin`, `start-with-windows-on`/`-off`, `tray-shown-on`/`-off`, `shelf-clear`, `claude-on`/`-off`, `startup-apps` (Store build), `update-check`, `update-install`, `tab-island`, `tab-droplet`, `droplet-on`, `droplet-install`) and `settings-size` (the page's natural height). The main process sends `settings`, `settings-shown` and `settings-hiding`; the page fades its content out before the window hides.
 
 ## Repository layout
 
@@ -323,9 +335,11 @@ diag-log.js               island.log: local timings around sleep and slow opens
 edition.js                what differs in the Microsoft Store build
 test/                     node --test (bun run test): islandctl, hub rules, hooks, agent lines, artist list, shelf, Store build
 activity/hub.js           Claude Code sessions and peek rules (main process, named pipe)
+activity/droplet.js       the Control Center app: its lines on the pipe, its links, whether it is installed
 activity/claude-hooks.js  the Claude Code switch: island's hooks and status line wrapper in Claude Code's settings
 activity/helper.js        compiles and runs islandctl.exe
-activity/islandctl.cs     hook bridge, permission answers (ask), plan usage (status), foreground and Do Not Disturb state, window focus, app activation (C# 5)
+activity/islandctl.cs     hook bridge, permission answers (ask), plan usage (status), foreground and Do Not Disturb state, window focus, app activation, whether a program runs (C# 5)
+link.js                   yatin-island://settings: parsing and placing
 settings.html             settings flyout
 settings-preload.js       window.settings bridge
 settings.js               settings store (validation, delayed save)
@@ -339,7 +353,8 @@ media/artists.js          artist name -> Spotify ID lookup in artists.tsv
 media/spotify-cli.js      runs Spotify's own command-line tool
 media/spotify-extras.js   when to read the queue, like and facts; jump and like
 scripts/                  build-helper.js, make-icon.js, build-artists.js, readme-images.js, store-images.js (tiles), png.js
-store/extensions.xml      Store package: islandctl.exe's alias and the startup task
+scripts/installer.nsh     GitHub installer: registers the yatin-island link
+store/extensions.xml      Store package: islandctl.exe's alias, the startup task and the link
 store/appxmanifest.xml    Store package manifest: electron-builder's template + borderless capture
 docs/                     this file and the README images
 ```
