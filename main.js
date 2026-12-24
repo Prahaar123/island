@@ -25,6 +25,7 @@ const { isPromoted, setPromoted } = require('./tray-visibility');
 const { Hub } = require('./activity/hub');
 const { Ctl } = require('./activity/helper');
 const claudeHooks = require('./activity/claude-hooks');
+const droplet = require('./activity/droplet');
 const { Updater } = require('./updater');
 const { DiagLog } = require('./diag-log');
 const edition = require('./edition');
@@ -445,7 +446,7 @@ function sendActivity() {
 
 // Re-read on start, after connect/disconnect and each time the island or the
 // flyout opens (the user may edit Claude Code's settings by hand). Starts or
-// stops the hub (the pipe Claude Code's hooks talk to) and Ctrl+Alt+J.
+// stops Ctrl+Alt+J, and the pipe Claude Code's hooks talk to (refreshPipe).
 let jumpKey = null;         // null, 'ours', or 'taken' (another app has it; not retried)
 function refreshClaude() {
   const was = claudeStatus;
@@ -463,8 +464,7 @@ function refreshClaude() {
     }
   }
   const on = claudeStatus !== 'off';
-  if (on && !hub.running) hub.start();
-  else if (!on && hub.running) hub.stop();
+  refreshPipe();
   if (on && !jumpKey) {
     // the Claude session that needs you
     jumpKey = registerShortcut('Control+Alt+J', () => hub.jumpLatest()) ? 'ours' : 'taken';
@@ -477,6 +477,18 @@ function refreshClaude() {
     sendActivity();
     sendSettings();
   }
+}
+
+// The pipe is open while Claude Code is on, or while droplet is installed and its
+// Wi-Fi and Bluetooth peeks are on. Without either there is no pipe. Asks for
+// droplet each time (with refreshClaude): it can be installed or removed while
+// island runs.
+let dropletInstalled = false;
+function refreshPipe() {
+  const was = dropletInstalled;
+  dropletInstalled = droplet.installed(app);
+  if (dropletInstalled !== was) log('droplet', dropletInstalled ? 'installed' : 'not installed');
+  hub.setSources({ claude: claudeStatus !== 'off', droplet: dropletInstalled && settings.values.connectionPeeks });
 }
 
 function inHotZone(p, d) {
@@ -1003,6 +1015,7 @@ ipcMain.on('settings-set', (_e, patch) => {
   applyConfig();
   if ('privacyDot' in patch || 'privacyClosed' in patch) sendPrivacy();
   if ('claudeUsagePos' in patch) sendActivity();
+  if ('connectionPeeks' in patch) refreshPipe();
 });
 
 ipcMain.on('settings-action', (_e, action) => {
@@ -1120,7 +1133,7 @@ app.whenReady().then(async () => {
     settingsWin.webContents.once('did-finish-load', () => setTimeout(() => showSettings(startLink && startLink.at), 300));
   }
   media.start();
-  refreshClaude(); // starts the hub when Claude Code is on
+  refreshClaude(); // opens the pipe when Claude Code or droplet needs it
   ctl.path().then((exe) => {
     hookExe = edition.hookExe(exe, STORE, process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'));
     refreshClaude();

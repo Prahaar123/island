@@ -20,11 +20,16 @@
 //   that stays up gives way to newer ones after 5s and comes back after.
 // - While the island is open: a one-line banner instead.
 // The pipe only carries data to show; nothing in a message is ever run.
+//
+// The pipe has two users, each switched on by itself (setSources): Claude Code,
+// and droplet's Wi-Fi and Bluetooth events. With Claude Code off its lines are
+// dropped, whatever else keeps the pipe open.
 
 const net = require('net');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
+const droplet = require('./droplet');
 
 const FINISHED_PEEK_MS = 5000;
 const MIN_TURN_MS = 10000;
@@ -40,6 +45,8 @@ const ASKER_MS = 10000;         // a permission request this recent says which a
 const WAIT_DONE_MS = 60 * 1000;
 const TICK_MS = 250;
 const HOLD_POLL_MS = 2000;
+const MAX_LINES = 200;          // from Claude Code, per second
+const MAX_DROPLET_LINES = 20;   // from droplet
 // SHQueryUserNotificationState: QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
 // QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME, QUNS_APP (fullscreen store app)
 const HOLD_QUNS = new Set([2, 3, 4, 6, 7]);
@@ -109,6 +116,9 @@ class Hub extends EventEmitter {
     this.seq = 0;
     this.lastTick = Date.now();
     this.burst = { at: 0, n: 0 };
+    this.dropletBurst = { at: 0, n: 0 };
+    // Whose lines count while the pipe is open.
+    this.sources = { claude: true, droplet: false };
     // Permission questions `islandctl ask` keeps open (its connection stays up
     // until the island answers or Claude stops waiting): id -> question.
     this.questions = new Map();
@@ -116,7 +126,16 @@ class Hub extends EventEmitter {
     this.usage = null;
   }
 
-  // Runs while Claude Code is on in settings; stop() forgets everything.
+  // The pipe is open while either is on; what is switched off is forgotten.
+  // Also retries a pipe that could not open.
+  setSources({ claude, droplet: connections }) {
+    const was = this.sources;
+    this.sources = { claude: !!claude, droplet: !!connections };
+    if (!claude && !connections) { this.stop(); return; }
+    if (was.claude && !claude) this.clearClaude();
+    this.start();
+  }
+
   start() {
     if (this.server) return;
     this.server = net.createServer((sock) => {
@@ -155,6 +174,11 @@ class Hub extends EventEmitter {
     clearInterval(this.staleTimer);
     if (this.server) this.server.close();
     this.server = null;
+    this.clearClaude();
+  }
+
+  // Claude Code off: its sessions, questions, usage and peeks go.
+  clearClaude() {
     this.queue = [];
     if (this.current) this.hide(false);
     for (const q of this.questions.values()) { clearTimeout(q.peekTimer); q.sock.destroy(); } // Claude keeps asking in the terminal
@@ -175,8 +199,13 @@ class Hub extends EventEmitter {
   onLine(line, sock) {
     if (!this.server) return;
     const now = Date.now();
-    if (now - this.burst.at > 1000) this.burst = { at: now, n: 0 };
-    if (++this.burst.n > 200) return; // flood
+    if (droplet.isLine(line)) {
+      if (!this.sources.droplet || flooded(this.dropletBurst, now, MAX_DROPLET_LINES)) return;
+      const c = droplet.parseConnection(line, now);
+      if (c) this.onConnection(c);
+      return;
+    }
+    if (!this.sources.claude || flooded(this.burst, now, MAX_LINES)) return;
     let m;
     try { m = JSON.parse(line); } catch { return; }
     if (!m || m.v !== 1 || m.src !== 'claude') return;
@@ -207,6 +236,11 @@ class Hub extends EventEmitter {
       return this.addQuestion(m, e, sock);
     }
     return false;
+  }
+
+  // Wi-Fi or a Bluetooth device connected or disconnected. Never log the name.
+  onConnection(c) {
+    this.log('connection', c.kind, c.connected ? 'on' : 'off');
   }
 
   // ---- permission questions ----------------------------------------------------
@@ -837,6 +871,12 @@ class Hub extends EventEmitter {
   emitSessions() {
     this.emit('sessions', this.list());
   }
+}
+
+// Counts a line; true when there were too many within a second.
+function flooded(burst, now, max) {
+  if (now - burst.at > 1000) { burst.at = now; burst.n = 0; }
+  return ++burst.n > max;
 }
 
 function rank(s) {

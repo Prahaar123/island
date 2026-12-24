@@ -41,6 +41,7 @@
       "activity/hub.js",
       "activity/helper.js",
       "activity/claude-hooks.js",
+      "activity/droplet.js",
       "settings.html",
       "settings.js",
       "updater.js",
