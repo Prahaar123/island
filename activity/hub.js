@@ -7,7 +7,8 @@
 // - Working: no peek, only listed. Finished: peek for 5s, only if the turn
 //   ran 10s or more and its terminal is not the foreground window.
 // - Needs you (a permission prompt, a question): peek always,
-//   stays until that session moves on, the peek is clicked or dismissed.
+//   stays until that session moves on, its prompt is answered in the terminal,
+//   or the peek is clicked or dismissed.
 // - Subagents: each is its own entry under its session (events fired inside
 //   one carry its agent id), never the session's own state. While they still
 //   run after the main agent's reply, the session is "waiting" (no peek); it
