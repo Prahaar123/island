@@ -28,6 +28,12 @@ const claudeHooks = require('./activity/claude-hooks');
 const { Updater } = require('./updater');
 const { DiagLog } = require('./diag-log');
 const edition = require('./edition');
+const link = require('./link');
+
+// Started by a link (link.js)? Websites can do that too, so nothing else on that
+// command line counts: no --quit, no --start-with-windows.
+const startLink = link.fromArgs(process.argv);
+const ARGS = startLink ? [] : process.argv.slice(1);
 
 // Expanded island shape, in DIP. Must match --w / --h / --shelf-h in island.html.
 const SHAPE_W = 380;
@@ -65,6 +71,7 @@ let settingsHiddenAt = 0;
 let settingsShownAt = 0;
 let settingsH = 600;            // content height the flyout page asked for
 let settingsHideTimer = null;
+let settingsAt = null;          // { x, y } a link asked for, until the flyout hides
 let tray = null;
 let ready = false;
 let isOpen = false;
@@ -77,7 +84,7 @@ let current = null; // display the island is on
 const settings = new Settings(app.getPath('userData'));
 // Glass = blurred capture of the screen behind the island. It needs the
 // window excluded from capture, which also hides it from screenshots.
-let forceSolid = process.argv.includes('--solid');
+let forceSolid = ARGS.includes('--solid');
 let theme = { dark: true, transparency: true };
 const sourceIds = new Map(); // display id -> desktopCapturer source id
 
@@ -144,9 +151,9 @@ const updater = new Updater({
   apiUrl: process.env.ISLAND_UPDATE_URL,
 });
 
-if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
+if (!app.requestSingleInstanceLock() || ARGS.includes('--quit') || (startLink && !startLink.ok)) {
   // Either another copy is running (it gets our argv), or we were only
-  // asked to quit and nothing was running.
+  // asked to quit and nothing was running, or started by a link that is not one.
   app.quit();
 }
 // `electron . --quit` closes the running copy cleanly; launching again
@@ -154,9 +161,13 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
 // changes nothing: with two login items, the second one used to open the
 // flyout at every sign-in. Neither does the other build (GitHub or Store), or
 // a dev copy next to the installed one: the Store build's startup task can't
-// pass --login.
+// pass --login. A link comes first and alone, whichever build Windows started for it.
 app.on('second-instance', (_e, argv) => {
-  if (argv.includes('--quit')) app.quit();
+  const l = link.fromArgs(argv);
+  if (l) {
+    if (l.ok && settingsWin) showSettings(l.at);
+    else log('link ignored');
+  } else if (argv.includes('--quit')) app.quit();
   else if (argv.includes('--login')) log('second copy started at sign-in: ignored');
   else if (!edition.sameProgram(argv[0], process.execPath)) {
     log('another island started:', argv[0]);
@@ -314,7 +325,7 @@ function createWindow() {
       } else if (peek) {
         showPeek(peek);
       }
-    } else if (process.argv.includes('--open')) {
+    } else if (ARGS.includes('--open')) {
       pinned = true;
       openIsland(screen.getPrimaryDisplay());
     }
@@ -657,9 +668,16 @@ function createSettingsWindow() {
 
 // Like Windows' own tray flyouts (Quick Settings, notifications): in the
 // corner of the work area on the tray's side, 12 px from the screen edge and
-// the taskbar. Taller than the work area: the page scrolls.
+// the taskbar. Taller than the work area: the page scrolls. Opened by a link
+// with a position: there instead, for as long as it stays open.
 function placeSettings() {
   if (!tray || !settingsWin || settingsWin.isDestroyed()) return;
+  if (settingsAt) {
+    const area = screen.getDisplayNearestPoint(settingsAt).workArea;
+    const height = Math.round(Math.min(settingsH, area.height - SETTINGS_MARGIN * 2));
+    setSettingsBounds({ ...link.place(area, settingsAt, SETTINGS_W, height), width: SETTINGS_W, height });
+    return;
+  }
   const icon = tray.getBounds();
   const center = { x: icon.x + icon.width / 2, y: icon.y + icon.height / 2 };
   const work = screen.getDisplayNearestPoint(center).workArea;
@@ -668,12 +686,15 @@ function placeSettings() {
   const h = Math.round(Math.min(settingsH, work.height - m * 2));
   const right = center.x >= work.x + work.width / 2;
   const below = center.y < work.y + work.height / 2; // taskbar at the top
-  const b = {
+  setSettingsBounds({
     x: Math.round(right ? work.x + work.width - w - m : work.x + m),
     y: Math.round(below ? work.y + m : work.y + work.height - h - m),
     width: w,
     height: h,
-  };
+  });
+}
+
+function setSettingsBounds(b) {
   const now = settingsWin.getContentBounds();
   if (b.x !== now.x || b.y !== now.y || b.width !== now.width || b.height !== now.height) {
     settingsWin.setContentBounds(b);
@@ -689,7 +710,9 @@ async function refreshTrayShown() {
   sendSettings();
 }
 
-function showSettings() {
+// at: where a link wants its top left corner; without, next to the tray.
+function showSettings(at = null) {
+  settingsAt = at;
   if (!settingsWin || settingsWin.isDestroyed()) createSettingsWindow();
   clearTimeout(settingsHideTimer); // shown again while fading out
   settingsHideTimer = null;
@@ -714,6 +737,7 @@ function hideSettings() {
   settingsWin.webContents.send('settings-hiding');
   settingsHideTimer = setTimeout(() => {
     settingsHideTimer = null;
+    settingsAt = null;
     if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide();
   }, SETTINGS_FADE_OUT_MS);
   if (previewing) closeIsland();
@@ -756,7 +780,7 @@ function createTray() {
     ...(updater.state.status === 'ready'
       ? [{ label: `Restart to update to ${updater.state.version}`, click: installUpdate }, { type: 'separator' }]
       : []),
-    { label: 'Settings', click: showSettings },
+    { label: 'Settings', click: () => showSettings() },
     { label: 'Pin island open (Ctrl+Alt+I)', click: togglePinned },
     { type: 'separator' },
     { label: 'Quit (Ctrl+Alt+Q)', click: () => app.quit() },
@@ -1079,20 +1103,22 @@ media.on('exit', (code) => {
 
 app.whenReady().then(async () => {
   // `--start-with-windows on|off`: set the login item for this exe (scripts, installs).
-  const sww = process.argv.indexOf('--start-with-windows');
-  if (!STORE && sww >= 0 && ['on', 'off'].includes(process.argv[sww + 1])) {
-    app.setLoginItemSettings({ ...loginItem(), openAtLogin: process.argv[sww + 1] === 'on' });
+  const sww = ARGS.indexOf('--start-with-windows');
+  if (!STORE && sww >= 0 && ['on', 'off'].includes(ARGS[sww + 1])) {
+    app.setLoginItemSettings({ ...loginItem(), openAtLogin: ARGS[sww + 1] === 'on' });
   }
   upgradeLoginItem();
   diag.write('start', app.getVersion(), app.isPackaged ? 'installed' : 'dev',
-    process.argv.includes('--login') ? 'at sign-in' : '', STORE ? 'from the Store' : '');
+    ARGS.includes('--login') ? 'at sign-in' : '', STORE ? 'from the Store' : '');
   settings.load();
   shelf.load();
   theme = await readTheme();
   createWindow();
   createTray();
   createSettingsWindow();
-  if (process.argv.includes('--settings')) settingsWin.webContents.once('did-finish-load', () => setTimeout(showSettings, 300));
+  if (ARGS.includes('--settings') || (startLink && startLink.ok)) {
+    settingsWin.webContents.once('did-finish-load', () => setTimeout(() => showSettings(startLink && startLink.at), 300));
+  }
   media.start();
   refreshClaude(); // starts the hub when Claude Code is on
   ctl.path().then((exe) => {
