@@ -2,6 +2,8 @@
 // as one of its lines, and that the pipe's two users don't touch each other.
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 const net = require('net');
 const { Hub } = require('../activity/hub');
 const droplet = require('../activity/droplet');
@@ -71,12 +73,12 @@ const wifi = (name, connected = true) => ({ kind: 'wifi', name, connected });
 const bt = (name, connected = true) => ({ kind: 'bt', name, connected });
 const claude = (hub, event, extra = {}) => hub.onLine(JSON.stringify({ v: 1, src: 'claude', session: 's1', cwd: 'C:\\w\\api', event, t: Date.now(), ...extra }));
 
-test('a connection peeks for 5 s, silently, and can be clicked away', async (t) => {
+test('a connection peeks for 2.5 s, silently, and can be clicked away', async (t) => {
   const { hub, peeks, pass } = peekHub(t);
   let last;
   hub.on('peek', (p) => { if (p) last = p; });
   hub.onConnection(wifi('Home_5G'));
-  await pass(4750);
+  await pass(2250);
   assert.deepStrictEqual(peeks, [['connected', 'Home_5G']]);
   assert.deepStrictEqual([last.icon, last.chime, hub.openPage], ['wifi', false, 0], 'the island opens on Music from it');
   await pass(500);
@@ -100,8 +102,62 @@ test('only the latest about a device; Wi-Fi is one device', async (t) => {
   hub.onConnection(bt('Headphones', false));
   state.quns = 5;
   await pass(20000);
-  // 5 s each: by the third's turn it is more than 10 s old
-  assert.deepStrictEqual(peeks.filter(Boolean), [['connected', 'Mouse'], ['connected', 'Library_WiFi']]);
+  assert.deepStrictEqual(peeks.filter(Boolean), [['connected', 'Mouse'], ['connected', 'Library_WiFi'], ['disconnected', 'Headphones']]);
+});
+
+test('newer news about the device that shows changes the peek in place, for its full time', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  hub.onConnection(wifi('Home_5G', false));
+  await pass(2000);
+  let asked = 0;
+  hub.ctl = { state: async () => { asked++; return { quns: 5, dnd: 0 }; } };
+  hub.onConnection(wifi('Home_5G'));
+  assert.deepStrictEqual(peeks, [['disconnected', 'Home_5G'], ['connected', 'Home_5G']], 'at once, never retracted in between');
+  assert.strictEqual(asked, 0);
+  await pass(2250);
+  assert.strictEqual(peeks.length, 2);
+  await pass(500);
+  assert.deepStrictEqual(peeks.slice(2), [null]);
+  assert.strictEqual(hub.queue.length, 0);
+});
+
+test('another device waits its turn, then comes right after the gap', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+  const hub = new Hub({ ctl });
+  hub.server = { close() {} };
+  hub.sources = { claude: true, droplet: true };
+  const peeks = [];
+  hub.on('peek', (p) => peeks.push([p && p.label, Date.now() - NOW]));
+  hub.onConnection(bt('Mouse'));
+  await tick();
+  hub.onConnection(bt('Headphones'));
+  await tick();
+  assert.deepStrictEqual(peeks, [['Mouse', 0]]);
+  t.mock.timers.tick(2500);
+  hub.tick(); // the only tick: the next peek doesn't need another one
+  t.mock.timers.tick(350);
+  await tick();
+  assert.deepStrictEqual(peeks.slice(1), [[null, 2500], ['Headphones', 2850]]);
+});
+
+test('Claude\'s finished peek keeps its 5 s', async (t) => {
+  const { hub, peeks, pass } = peekHub(t);
+  claude(hub, 'UserPromptSubmit');
+  await pass(12000);
+  claude(hub, 'Stop');
+  await pass(4750);
+  assert.deepStrictEqual(peeks, [['finished', 'api']]);
+  await pass(500);
+  assert.deepStrictEqual(peeks.slice(1), [null]);
+});
+
+test('the page: a dot of its own beside the word, and 2.5 s for the banner as for the peek', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const html = read('island.html'), view = read('activity-view.js'), hub = read('activity/hub.js');
+  assert.match(html, /<i class="link-dot">.*<\/i>\s*<span class="pill-status"/);
+  assert.match(html, /\.off \.link-dot \{ color: var\(--link-down\)/);
+  assert.strictEqual(html.match(/--link-up: #/g).length, 2, 'dark and light');
+  assert.strictEqual(view.match(/CONNECTION_MS = (\d+)/)[1], hub.match(/CONNECTION_PEEK_MS = (\d+)/)[1]);
 });
 
 test('at most three wait', async (t) => {
@@ -123,7 +179,7 @@ test('fullscreen, Do Not Disturb and lock hold it; after 10 s it is dropped', as
     await pass(5000);
     assert.deepStrictEqual(peeks, []);
     release(hub, state);
-    await pass(3000);
+    await pass(2250);
     assert.deepStrictEqual(peeks, [['connected', 'Home_5G']], 'soon enough: shown');
     await pass(5000);
     hold(hub, state);
@@ -367,7 +423,7 @@ test('the log says why a connection peek was held, dropped or shown, once each a
   assert.deepStrictEqual(await run('open', async (h) => { h.hub.setIslandOpen(true); h.hub.onConnection(wifi('Home_5G')); await h.pass(500); ask(h.hub); h.hub.onConnection(wifi('Home_5G', false)); await h.pass(500); }),
     ['connection wifi on: shown as a banner', 'connection wifi off: dropped, island open and Claude waits for you']);
   assert.deepStrictEqual(await run('newer', async (h) => { h.hub.onConnection(wifi('Home_5G', false)); await h.pass(500); h.hub.onConnection(wifi('Home_5G')); await h.pass(1000); }),
-    ['connection wifi off: shown', 'connection wifi off: removed, newer news', 'connection wifi on: shown']);
+    ['connection wifi off: shown', 'connection wifi off: replaced, newer news', 'connection wifi on: shown']);
   assert.deepStrictEqual(await run('bad line', async (h) => { for (let i = 0; i < 3; i++) h.hub.onLine(dropletLine({ name: '' })); }),
     ['connection: a line from droplet was not valid (noted once)']);
 });

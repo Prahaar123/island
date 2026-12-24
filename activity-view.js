@@ -179,6 +179,7 @@
   // ---- peek pill -----------------------------------------------------------------
 
   let peekData = null;
+  let shownIcon = '';
   // A permission peek walks through the waiting questions, oldest first:
   // answered so far in this peek (for "2 of 3"), and the answer's result,
   // shown in the pill for a second (kept when nothing else waits).
@@ -206,10 +207,18 @@
       body.classList.remove('ask');
       if (!showingResult) {
         const parts = peekParts(p);
-        $('pillIcon').innerHTML = parts.icon;
-        $('pillLabel').textContent = peekLabel(p);
-        $('pill').classList.toggle('off', p.kind === 'disconnected');
-        $('pillStatus').textContent = parts.status;
+        const pill = $('pill');
+        // News about the same device while its peek shows: what changes fades over
+        // in place, and the dot changes color (its CSS transition).
+        const inPlace = isConnection(p) && pill.classList.contains('conn') && body.classList.contains('peek');
+        if (!inPlace || shownIcon !== parts.icon) $('pillIcon').innerHTML = parts.icon;
+        shownIcon = parts.icon;
+        for (const [id, text] of [['pillLabel', peekLabel(p)], ['pillStatus', parts.status]]) {
+          if (inPlace && $(id).textContent !== text) $(id).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+          $(id).textContent = text;
+        }
+        pill.classList.toggle('conn', isConnection(p));
+        pill.classList.toggle('off', p.kind === 'disconnected');
         $('pillDetail').textContent = parts.detail;
         fitPill();
       }
@@ -327,19 +336,25 @@
 
   // ---- banner (island open) -----------------------------------------------------------
 
+  const CONNECTION_MS = 2500; // as its peek (activity/hub.js)
   let bannerTimer = 0;
   let connectionBanner = false; // the banner is about Wi-Fi or Bluetooth
   window.island.onBanner((p) => {
     const parts = peekParts(p);
     const banner = $('banner');
     banner.innerHTML = parts.icon;
-    banner.append(el('b', '', peekLabel(p)), el('span', '', parts.status + (parts.detail ? ' ' + parts.detail : '')));
+    banner.append(el('b', '', peekLabel(p)));
+    if (isConnection(p)) banner.append($('pill').querySelector('.link-dot').cloneNode(true));
+    banner.append(el('span', '', parts.status + (parts.detail ? ' ' + parts.detail : '')));
+    if (isConnection(p) && connectionBanner && banner.classList.contains('on')) { // changes in place, as the peek
+      for (const c of banner.children) c.animate([{ opacity: 0 }, {}], { duration: 200, easing: 'ease-out' });
+    }
     banner.classList.toggle('off', p.kind === 'disconnected');
     banner.classList.add('on');
     connectionBanner = isConnection(p);
     if (p.chime) chime(p.kind);
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => banner.classList.remove('on'), 4000);
+    bannerTimer = setTimeout(() => banner.classList.remove('on'), connectionBanner ? CONNECTION_MS : 4000);
   });
 
   // ---- Activity page ------------------------------------------------------------------

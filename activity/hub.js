@@ -19,7 +19,7 @@
 // - Several at once: one after another, needs-you first. A needs-you peek
 //   that stays up gives way to newer ones after 5s and comes back after.
 // - While the island is open: a one-line banner instead.
-// - Wi-Fi and Bluetooth (droplet): 5s, silent, after everything else, never
+// - Wi-Fi and Bluetooth (droplet): 2.5s, silent, after everything else, never
 //   while Claude needs you, and gone at once when it does. Held for more than
 //   10s: dropped.
 // The pipe only carries data to show; nothing in a message is ever run.
@@ -39,6 +39,7 @@ const MIN_TURN_MS = 10000;
 const YIELD_MS = 5000;          // a needs-you peek gives way to waiting peeks after this
 const GAP_MS = 350;             // between two peeks, so one retracts before the next drops
 const MAX_HELD_MS = 30 * 60 * 1000;
+const CONNECTION_PEEK_MS = 2500; // Wi-Fi and Bluetooth (droplet); the banner too (activity-view.js)
 const CONNECTION_STALE_MS = 10 * 1000; // a connection peek that couldn't show by then is old news
 const MAX_CONNECTIONS = 3;      // of them waiting at once
 const KEEP_STOPPED_MS = 60 * 60 * 1000;
@@ -258,17 +259,26 @@ class Hub extends EventEmitter {
     this.log('connection', c.kind, c.connected ? 'on' : 'off');
     // Only the latest about a device; there is one Wi-Fi connection, whatever its name.
     const device = c.kind === 'wifi' ? 'wifi' : `bt:${c.name}`;
-    if (this.current && this.current.p.device === device) this.yieldConnection('newer news');
+    const showing = this.current && this.current.p.device === device ? this.current.p : null;
     this.dropConnections((q) => q.device === device, 'dropped, newer news');
     const waiting = this.waitingConnections();
     if (waiting.length >= MAX_CONNECTIONS) this.dropConnections((q) => q === waiting[0], 'dropped, too many waiting');
     const key = ++this.seq;
     // session: what the page sends back on a click; no Claude session id has a colon.
-    this.queue.push({
+    const p = {
       key, session: `conn:${key}`, kind: 'connection', conn: c, device,
       at: Date.now(), shown: 0, held: false, bannered: false, chimed: false,
-    });
-    this.schedule();
+    };
+    this.queue.push(p);
+    if (!showing) { this.schedule(); return; }
+    // Its last news still shows: the peek stays down and changes in place, with its
+    // full time again.
+    this.noteConnection(showing, 'replaced, newer news');
+    this.queue = this.queue.filter((q) => q !== showing);
+    p.shown = 1;
+    this.current = { p, elapsed: 0 };
+    this.noteConnection(p, 'shown');
+    this.emit('peek', this.payload(p));
   }
 
   clearConnections() {
@@ -783,6 +793,8 @@ class Hub extends EventEmitter {
     this.current = null;
     this.nextAt = Date.now() + GAP_MS;
     this.emit('peek', null);
+    // A connection's turn comes right after the gap, not up to a tick later.
+    if (this.server && this.waitingConnections().length) setTimeout(() => this.schedule(), GAP_MS).unref();
   }
 
   // Chimes once per peek, and never for one that was held back (fullscreen,
@@ -888,7 +900,7 @@ class Hub extends EventEmitter {
       if (!this.hover) this.current.elapsed += dt;
       const { p, elapsed } = this.current;
       if (p.kind !== 'needs') {
-        if (elapsed >= FINISHED_PEEK_MS) this.hide(false);
+        if (elapsed >= (p.conn ? CONNECTION_PEEK_MS : FINISHED_PEEK_MS)) this.hide(false);
       } else if (elapsed >= YIELD_MS && this.queue.some((q) => q !== p && !q.shown && !q.conn)) {
         this.hide(true); // stays queued, comes back after the others
       } else if (!this.waitingNeeds(p) && this.waitingConnections().length
