@@ -219,6 +219,12 @@ test('names are never logged', async (t) => {
   assert.ok(!/Home_5G|Headphones/.test(lines.join()), lines.join());
 });
 
+test('its links: whole numbers, and what Windows is asked to open is fixed', () => {
+  assert.strictEqual(droplet.settingsLink(100, -200), 'prahaar-droplet://settings?x=100&y=-200');
+  assert.strictEqual(droplet.settingsLink(99.6, 0.4), 'prahaar-droplet://settings?x=100&y=0');
+  assert.strictEqual(droplet.DOWNLOAD_PAGE, 'https://github.com/Prahaar123/droplet/releases/latest');
+});
+
 // ---- the pipe's two users ----------------------------------------------------------
 
 let n = 0;
